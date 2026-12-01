@@ -303,7 +303,8 @@ final class ProgressDashboardViewModel {
             let fetchedProfile = try? await profileTask
             bodyDiagramGender = Self.genderForBodyDiagram(profileSex: fetchedProfile?.sex)
             profileSex = fetchedProfile?.sex
-            bodyweightLbs = fetchedProfile?.bodyWeightKg.map { $0 * 2.20462 }
+            // In the user's unit, like the e1RMs it is divided into.
+            bodyweightLbs = fetchedProfile?.bodyWeightKg.map { WeightUnit.current.fromKilograms($0) }
 
             let fetchedTopLifts = (try? await topLiftsTask) ?? []
             topLifts = fetchedTopLifts

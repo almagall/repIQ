@@ -1054,14 +1054,9 @@ struct ProgressionService: Sendable {
         Self.weightIncrement(for: equipment)
     }
 
+    /// In the user's unit, like every stored weight.
     static func weightIncrement(for equipment: String) -> Double {
-        switch equipment {
-        case "barbell", "smith_machine": return AppConstants.WeightIncrements.barbellLbs
-        case "dumbbell": return AppConstants.WeightIncrements.dumbbellLbs
-        case "cable", "machine": return AppConstants.WeightIncrements.cableLbs
-        case "bodyweight": return 0.0
-        default: return AppConstants.WeightIncrements.barbellLbs
-        }
+        WeightUnit.current.increment(for: equipment)
     }
 
     private func roundToIncrement(_ weight: Double, _ increment: Double) -> Double {

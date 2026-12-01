@@ -48,7 +48,34 @@ struct TrainingMaxService: Sendable {
             .value
     }
 
-    struct OneRepMaxEstimate: Sendable {
+    /// A TM the lifter set mid-workout, sent through `SyncOutbox`. Keyed by
+    /// the client id so a replay doesn't append a second row.
+    func insert(_ draft: TrainingMaxDraft) async throws {
+        struct Row: Encodable {
+            let id: UUID
+            let user_id: String
+            let exercise_id: String
+            let value: Double
+            let source: String
+            let created_at: String
+        }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        try await supabase.from("training_maxes")
+            .upsert(
+                Row(
+                    id: draft.id, user_id: draft.userId.uuidString, exercise_id: draft.exerciseId.uuidString,
+                    value: draft.value, source: draft.source.rawValue,
+                    created_at: formatter.string(from: draft.createdAt)
+                ),
+                onConflict: "id",
+                returning: .minimal,
+                ignoreDuplicates: true
+            )
+            .execute()
+    }
+
+    struct OneRepMaxEstimate: Codable, Sendable {
         let oneRepMax: Double
         let weight: Double
         let reps: Int

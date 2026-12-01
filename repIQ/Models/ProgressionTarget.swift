@@ -26,7 +26,7 @@ enum ProgressionDecision: String, Codable, Sendable {
     var isVerdict: Bool { self != .wave }
 }
 
-struct ProgressionTarget: Sendable {
+struct ProgressionTarget: Codable, Sendable {
     let exerciseId: UUID
     let trainingMode: TrainingMode
     let targetWeight: Double
@@ -101,6 +101,22 @@ struct ProgressionTarget: Sendable {
             return "\(lo)"
         }
         return "\(lo)-\(hi)"
+    }
+
+    /// This target with its weight on the nearest multiple of `increment`.
+    func onIncrement(_ increment: Double) -> ProgressionTarget {
+        guard increment > 0 else { return self }
+        let snapped = (targetWeight / increment).rounded() * increment
+        guard abs(snapped - targetWeight) > 0.0001 else { return self }
+        return ProgressionTarget(
+            exerciseId: exerciseId, trainingMode: trainingMode, targetWeight: snapped,
+            targetRepsLow: targetRepsLow, targetRepsHigh: targetRepsHigh, targetRPE: targetRPE,
+            decision: decision, reasoning: reasoning,
+            previousWeight: previousWeight, previousReps: previousReps, previousRPE: previousRPE,
+            estimatedOneRM: estimatedOneRM, mesocycleRPEOffset: mesocycleRPEOffset,
+            rpeFatigueDetected: rpeFatigueDetected, e1rmConfidence: e1rmConfidence,
+            programWeek: programWeek
+        )
     }
 
     /// Effective RPE accounting for mesocycle progression

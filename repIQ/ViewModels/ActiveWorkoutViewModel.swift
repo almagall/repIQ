@@ -70,8 +70,20 @@ final class ActiveWorkoutViewModel {
 
     // MARK: - Offline Support
     var isOffline: Bool { !NetworkMonitor.shared.isConnected }
-    var hasPendingSets: Bool { OfflineSetQueue.shared.hasPendingSets }
-    var pendingSetCount: Int { OfflineSetQueue.shared.pendingCount }
+    /// Every set passes through the outbox for a moment, so the badge only
+    /// shows when uploads are actually stuck — offline, or the server failing.
+    var hasPendingSets: Bool {
+        SyncOutbox.shared.pendingSetCount > 0 && (isOffline || SyncOutbox.shared.lastSyncError != nil)
+    }
+    var pendingSetCount: Int { SyncOutbox.shared.pendingSetCount }
+    /// Set when the day's history couldn't be fetched, so the session was
+    /// prescribed from the last copy saved on this phone — or not at all.
+    var offlineStartNotice: String?
+
+    /// The signed-in user from the stored session. `auth.session` would try
+    /// to refresh an expired token over the network and throw offline, which
+    /// used to block starting — and finishing — a workout without signal.
+    private var currentUserId: UUID? { supabase.auth.currentUser?.id }
 
     // MARK: - PR Tracking (for inline celebration)
     /// Per-exercise PR baseline fetched at workout start and advanced in place as
@@ -294,7 +306,7 @@ final class ActiveWorkoutViewModel {
         equipment: String = ""
     ) -> (weight: Double, reps: Int, rpe: Double) {
         // No progression target: use previous data or zeros
-        guard let target else {
+        guard let loadedTarget = target else {
             let rpe = expectedRPE(
                 baseRPE: trainingMode.targetRPE,
                 trainingMode: trainingMode,
@@ -305,6 +317,11 @@ final class ActiveWorkoutViewModel {
         }
 
         let increment = ProgressionService.weightIncrement(for: equipment)
+        // Engine targets are already on a plate step. One carried through a
+        // unit switch is converted exactly (155 lb -> 70.31 kg) so switching
+        // back is lossless; it becomes a loadable weight here, at the nearest
+        // step, rather than being prescribed as 70.31.
+        let target = loadedTarget.onIncrement(increment)
 
         // Apply mesocycle RPE offset
         let mesocycleOffset = target.mesocycleRPEOffset
@@ -501,7 +518,7 @@ final class ActiveWorkoutViewModel {
                 goalRPE: nil,
                 previousSet: nil,
                 weightStep: 5,
-                weightUnit: "lb",
+                weightUnit: WeightUnit.current.symbol,
                 currentExerciseIndex: currentExerciseIndex,
                 currentSetIndex: 0,
                 setKind: .other
@@ -567,7 +584,7 @@ final class ActiveWorkoutViewModel {
             goalRPE: upcomingSet?.targetRPE,
             previousSet: previous,
             weightStep: weightStep > 0 ? weightStep : 5,
-            weightUnit: "lb",
+            weightUnit: WeightUnit.current.symbol,
             currentExerciseIndex: currentExerciseIndex,
             currentSetIndex: upcoming ?? 0,
             setKind: kind
@@ -720,223 +737,189 @@ final class ActiveWorkoutViewModel {
         templateName = template.name
         dayName = day.name
 
+        guard let userId = currentUserId else {
+            errorMessage = "Not authenticated."
+            isLoading = false
+            return
+        }
+
+        // 1. The session id is minted on the device so sets can reference it
+        //    before the server has the row. The insert goes out through the
+        //    outbox, so a dead zone doesn't stop the workout from starting.
+        let draft = SessionDraft(
+            id: UUID(), userId: userId, templateId: template.id, workoutDayId: day.id, startedAt: date
+        )
+        SyncOutbox.shared.enqueue(.createSession(draft))
+        Task { await SyncOutbox.shared.flush() }
+        sessionId = draft.id
+        currentWorkoutDayId = day.id
+        startTime = date
+
+        // 2–3. History, targets, training maxes and PR marks: from the server
+        //      when it answers, otherwise the last copy saved on this phone.
+        let dayExercises = day.exercises ?? []
+        let context: WorkoutDayContext
         do {
-            guard let userId = try? await supabase.auth.session.user.id else {
-                errorMessage = "Not authenticated."
-                isLoading = false
-                return
+            context = try await WorkoutDayContextLoader().load(userId: userId, day: day)
+            if context.isComplete {
+                OfflineCache.saveDayContext(context, userId: userId, dayId: day.id)
             }
-
-            // 1. Create session in Supabase with selected date
-            let session = try await workoutService.createSession(
-                userId: userId,
-                templateId: template.id,
-                workoutDayId: day.id,
-                startDate: date
-            )
-            sessionId = session.id
-            currentWorkoutDayId = day.id
-            startTime = session.startedAt
-
-            // 2. Get exercise IDs for batch fetch
-            let dayExercises = day.exercises ?? []
-            let exerciseIds = dayExercises.map(\.exerciseId)
-
-            // 3. Fetch previous session data and progression targets in parallel.
-            //    Scoped by workout day so the same exercise on different days
-            //    (e.g., bench press on Push A vs Push B) gets independent histories.
-            async let previousDataTask = workoutService.fetchPreviousSetsForExercises(
-                exerciseIds: exerciseIds,
-                userId: userId,
-                workoutDayId: day.id
-            )
-            async let targetsTask = progressionService.fetchLatestTargets(
-                userId: userId,
-                exerciseIds: exerciseIds,
-                workoutDayId: day.id
-            )
-
-            let previousData = try await previousDataTask
-            let targets = (try? await targetsTask) ?? [:]
-
-            // 3a. Wave (5/3/1) lifts prescribe from a training max, not the
-            //     stored target. Load the TMs, and an e1RM estimate for any
-            //     lift that has none yet so the TM card opens prefilled.
-            //     TMs are loaded for every lift on the day: a supplemental lift
-            //     with no history (BBB's 5×10) seeds from 50% of its TM.
-            let waveExerciseIds = dayExercises.filter { $0.progressionRule == .wave531 }.map(\.exerciseId)
-            let trainingMaxes = (try? await trainingMaxService.fetchLatest(userId: userId, exerciseIds: exerciseIds)) ?? [:]
-            //     BBB's opposite lift can come before its own main day (press
-            //     day carries bench), so a barbell lift on a 5/3/1 day with no
-            //     TM and no history estimates one the same way the TM card does.
-            let bbbCandidateIds = waveExerciseIds.isEmpty ? [] : dayExercises.filter {
-                $0.progressionRule == .autoregulated && $0.trainingMode == .hypertrophy
-                    && $0.exercise?.equipment == "barbell"
-                    && (previousData[$0.exerciseId] ?? []).isEmpty && targets[$0.exerciseId] == nil
-            }.map(\.exerciseId)
-            for exerciseId in Set(waveExerciseIds + bbbCandidateIds) where trainingMaxes[exerciseId] == nil {
-                if let estimate = try? await trainingMaxService.estimateOneRepMax(userId: userId, exerciseId: exerciseId) {
-                    trainingMaxEstimates[exerciseId] = estimate
-                }
+        } catch {
+            if let cached = OfflineCache.loadDayContext(userId: userId, dayId: day.id) {
+                context = cached
+                offlineStartNotice = "No signal — targets come from the last time this day was loaded on your phone. Everything you log is saved and uploads when you're back online."
+            } else {
+                context = .empty
+                offlineStartNotice = "No signal, and this day hasn't been loaded on your phone yet, so there are no targets this time. Everything you log is saved and uploads when you're back online."
             }
-            var waveContexts: [UUID: WaveContext] = [:]
-            for dayExercise in dayExercises where dayExercise.progressionRule == .wave531 {
-                guard let tm = trainingMaxes[dayExercise.exerciseId] else { continue }
-                waveContexts[dayExercise.exerciseId] = await waveContext(
-                    for: dayExercise, trainingMax: tm, latestTarget: targets[dayExercise.exerciseId], userId: userId
+        }
+        let previousData = context.previousSets
+        let targets = context.targets
+        let trainingMaxes = context.trainingMaxes
+        let waveContexts = context.waveContexts
+        trainingMaxEstimates = context.trainingMaxEstimates
+        prBaselines = context.prBaselines
+
+        // 4. Build ExerciseLogEntry array
+        exercises = dayExercises.sorted(by: { $0.sortOrder < $1.sortOrder }).map { dayExercise in
+            // Filter prior-session sets to WORKING ONLY before storage + positional
+            // indexing. Otherwise warmups at the front of the prior session's set
+            // list shift the alignment — working set 1 (this session) ends up
+            // matched to prev warmup #1, working set 2 to prev warmup #2, etc.
+            // Downstream consumers (per-set "Last:" lines, deload retargets, set
+            // feedback) all want working-only context anyway.
+            let prevSets = (previousData[dayExercise.exerciseId] ?? []).filter {
+                $0.setType == .working
+            }
+            // Defense-in-depth: re-clamp the loaded target's rep range against
+            // the current rep cap. Saved targets may have been computed when the
+            // cap was different (or unset), so we always re-apply the cap on load.
+            let target = Self.clampedTarget(
+                targets[dayExercise.exerciseId],
+                trainingMode: dayExercise.trainingMode,
+                repCap: dayExercise.repCap
+            )
+            let restSeconds = dayExercise.restSecondsOverride
+                ?? dayExercise.exercise?.defaultRestSeconds
+                ?? AppConstants.Defaults.restTimerSeconds
+
+            // Pre-fill sets: compute per-set targets from progression decision + previous set data
+            let equipmentType = dayExercise.exercise?.equipment ?? ""
+            var sets: [SetEntry] = []
+            let waveContext = waveContexts[dayExercise.exerciseId]
+            if dayExercise.progressionRule == .wave531 {
+                // The wave owns the layout: three sets from TM × percent.
+                // With no TM yet the rows exist but stay empty until the
+                // lifter sets one (needsTrainingMax).
+                sets = Self.waveSetEntries(
+                    context: waveContext,
+                    waveIndex: waveContext?.waveIndex ?? target?.programWeek ?? 0,
+                    equipment: equipmentType
                 )
-            }
-
-            // 3b. Fetch current PRs for inline PR detection
-            for exerciseId in exerciseIds {
-                if let baseline = try? await progressionService.fetchPRBaseline(userId: userId, exerciseId: exerciseId) {
-                    prBaselines[exerciseId] = baseline
-                }
-            }
-
-            // 4. Build ExerciseLogEntry array
-            exercises = dayExercises.sorted(by: { $0.sortOrder < $1.sortOrder }).map { dayExercise in
-                // Filter prior-session sets to WORKING ONLY before storage + positional
-                // indexing. Otherwise warmups at the front of the prior session's set
-                // list shift the alignment — working set 1 (this session) ends up
-                // matched to prev warmup #1, working set 2 to prev warmup #2, etc.
-                // Downstream consumers (per-set "Last:" lines, deload retargets, set
-                // feedback) all want working-only context anyway.
-                let prevSets = (previousData[dayExercise.exerciseId] ?? []).filter {
-                    $0.setType == .working
-                }
-                // Defense-in-depth: re-clamp the loaded target's rep range against
-                // the current rep cap. Saved targets may have been computed when the
-                // cap was different (or unset), so we always re-apply the cap on load.
-                let target = Self.clampedTarget(
-                    targets[dayExercise.exerciseId],
-                    trainingMode: dayExercise.trainingMode,
-                    repCap: dayExercise.repCap
-                )
-                let restSeconds = dayExercise.restSecondsOverride
-                    ?? dayExercise.exercise?.defaultRestSeconds
-                    ?? AppConstants.Defaults.restTimerSeconds
-
-                // Pre-fill sets: compute per-set targets from progression decision + previous set data
-                let equipmentType = dayExercise.exercise?.equipment ?? ""
-                var sets: [SetEntry] = []
-                let waveContext = waveContexts[dayExercise.exerciseId]
-                if dayExercise.progressionRule == .wave531 {
-                    // The wave owns the layout: three sets from TM × percent.
-                    // With no TM yet the rows exist but stay empty until the
-                    // lifter sets one (needsTrainingMax).
-                    sets = Self.waveSetEntries(
-                        context: waveContext,
-                        waveIndex: waveContext?.waveIndex ?? target?.programWeek ?? 0,
+            } else {
+                // Boring But Big: a hypertrophy lift with no history on this
+                // day but a TM on record starts at 50% of it — the book's
+                // starting point — and the engine takes over from there.
+                let bbbSeed: (weight: Double, reps: Int)? = {
+                    guard target == nil, prevSets.isEmpty, dayExercise.trainingMode == .hypertrophy else { return nil }
+                    let tm = trainingMaxes[dayExercise.exerciseId]?.value
+                        ?? trainingMaxEstimates[dayExercise.exerciseId].map {
+                            WaveProgression.trainingMax(fromOneRepMax: $0.oneRepMax, equipment: equipmentType)
+                        }
+                    guard let tm else { return nil }
+                    let increment = ProgressionService.weightIncrement(for: equipmentType)
+                    return (WaveProgression.round(tm * 0.5, to: increment), min(10, dayExercise.effectiveRepMax))
+                }()
+                for i in 1...dayExercise.targetSets {
+                    if let bbbSeed {
+                        sets.append(SetEntry(
+                            setNumber: i, setType: .working, weight: bbbSeed.weight, reps: bbbSeed.reps,
+                            targetWeight: bbbSeed.weight, targetReps: bbbSeed.reps
+                        ))
+                        continue
+                    }
+                    let prev = prevSets[safe: i - 1]
+                    let (w, r, expectedRPE) = Self.perSetTarget(
+                        decision: target,
+                        previousSet: prev,
+                        trainingMode: dayExercise.trainingMode,
+                        setScheme: dayExercise.setScheme,
+                        setPosition: i - 1,
+                        totalSets: dayExercise.targetSets,
                         equipment: equipmentType
                     )
-                } else {
-                    // Boring But Big: a hypertrophy lift with no history on this
-                    // day but a TM on record starts at 50% of it — the book's
-                    // starting point — and the engine takes over from there.
-                    let bbbSeed: (weight: Double, reps: Int)? = {
-                        guard target == nil, prevSets.isEmpty, dayExercise.trainingMode == .hypertrophy else { return nil }
-                        let tm = trainingMaxes[dayExercise.exerciseId]?.value
-                            ?? trainingMaxEstimates[dayExercise.exerciseId].map {
-                                WaveProgression.trainingMax(fromOneRepMax: $0.oneRepMax, equipment: equipmentType)
-                            }
-                        guard let tm else { return nil }
-                        let increment = ProgressionService.weightIncrement(for: equipmentType)
-                        return (WaveProgression.round(tm * 0.5, to: increment), min(10, dayExercise.effectiveRepMax))
-                    }()
-                    for i in 1...dayExercise.targetSets {
-                        if let bbbSeed {
-                            sets.append(SetEntry(
-                                setNumber: i, setType: .working, weight: bbbSeed.weight, reps: bbbSeed.reps,
-                                targetWeight: bbbSeed.weight, targetReps: bbbSeed.reps
-                            ))
-                            continue
-                        }
-                        let prev = prevSets[safe: i - 1]
-                        let (w, r, expectedRPE) = Self.perSetTarget(
-                            decision: target,
-                            previousSet: prev,
-                            trainingMode: dayExercise.trainingMode,
-                            setScheme: dayExercise.setScheme,
-                            setPosition: i - 1,
-                            totalSets: dayExercise.targetSets,
-                            equipment: equipmentType
-                        )
-                        sets.append(SetEntry(
-                            setNumber: i,
-                            setType: .working,
-                            weight: w,
-                            reps: r,
-                            targetWeight: w,
-                            targetReps: r,
-                            targetRPE: expectedRPE
-                        ))
-                    }
-                }
-
-                return ExerciseLogEntry(
-                    id: dayExercise.id,
-                    exerciseId: dayExercise.exerciseId,
-                    exerciseName: dayExercise.exercise?.name ?? "Unknown Exercise",
-                    muscleGroup: dayExercise.exercise?.muscleGroup ?? "",
-                    equipment: dayExercise.exercise?.equipment ?? "",
-                    trainingMode: dayExercise.trainingMode,
-                    setScheme: dayExercise.setScheme,
-                    progressionRule: dayExercise.progressionRule,
-                    waveContext: waveContext,
-                    targetSets: dayExercise.targetSets,
-                    restSeconds: restSeconds,
-                    sortOrder: dayExercise.sortOrder,
-                    sets: sets,
-                    previousSets: prevSets.isEmpty ? [] : [prevSets],
-                    progressionTarget: target,
-                    repCap: dayExercise.repCap,
-                    notes: dayExercise.notes,
-                    supersetGroup: dayExercise.supersetGroup
-                )
-            }
-
-            // 5. Keep screen awake during workout
-            UIApplication.shared.isIdleTimerDisabled = true
-
-            // 6. Start periodic auto-save for crash recovery
-            startAutoSave()
-
-            // 7. Start Live Activity (Lock Screen + Dynamic Island)
-            await startLiveActivity()
-
-            // 8. Detect performance-based deload targets and offer a choice.
-            //    These were baked in at the previous session's completion; rather
-            //    than apply the lighter weights silently, prompt the user.
-            //    A wave lift's `.deload` is a programmed TM reset, not the
-            //    engine's opinion — it applies as written and is not offered.
-            let deloadIndices = exercises.indices.filter { i in
-                guard exercises[i].progressionRule == .autoregulated else { return false }
-                switch exercises[i].progressionTarget?.decision {
-                case .deload, .deloadVolume: return true
-                default: return false
+                    sets.append(SetEntry(
+                        setNumber: i,
+                        setType: .working,
+                        weight: w,
+                        reps: r,
+                        targetWeight: w,
+                        targetReps: r,
+                        targetRPE: expectedRPE
+                    ))
                 }
             }
-            if !deloadIndices.isEmpty {
-                pendingDeload = PendingDeload(
-                    exerciseIndices: deloadIndices,
-                    exerciseNames: deloadIndices.map { exercises[$0].exerciseName }
-                )
-            }
 
-            // 9. Check if proactive (time-based) deload should be suggested. Skip
-            //    when a performance deload prompt is already pending so the user
-            //    isn't shown two deload prompts at once.
-            if pendingDeload == nil, let templateId = template.id as UUID? {
-                deloadSuggestion = try? await progressionService.shouldSuggestDeload(
-                    userId: userId,
-                    templateId: templateId
-                )
-            }
-
-        } catch {
-            errorMessage = "Failed to start workout: \(error.localizedDescription)"
+            return ExerciseLogEntry(
+                id: dayExercise.id,
+                exerciseId: dayExercise.exerciseId,
+                exerciseName: dayExercise.exercise?.name ?? "Unknown Exercise",
+                muscleGroup: dayExercise.exercise?.muscleGroup ?? "",
+                equipment: dayExercise.exercise?.equipment ?? "",
+                trainingMode: dayExercise.trainingMode,
+                setScheme: dayExercise.setScheme,
+                progressionRule: dayExercise.progressionRule,
+                waveContext: waveContext,
+                targetSets: dayExercise.targetSets,
+                restSeconds: restSeconds,
+                sortOrder: dayExercise.sortOrder,
+                sets: sets,
+                previousSets: prevSets.isEmpty ? [] : [prevSets],
+                progressionTarget: target,
+                repCap: dayExercise.repCap,
+                notes: dayExercise.notes,
+                supersetGroup: dayExercise.supersetGroup
+            )
         }
+
+        // 5. Keep screen awake during workout
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        // 6. Start periodic auto-save for crash recovery
+        startAutoSave()
+
+        // 7. Start Live Activity (Lock Screen + Dynamic Island)
+        await startLiveActivity()
+
+        // 8. Detect performance-based deload targets and offer a choice.
+        //    These were baked in at the previous session's completion; rather
+        //    than apply the lighter weights silently, prompt the user.
+        //    A wave lift's `.deload` is a programmed TM reset, not the
+        //    engine's opinion — it applies as written and is not offered.
+        let deloadIndices = exercises.indices.filter { i in
+            guard exercises[i].progressionRule == .autoregulated else { return false }
+            switch exercises[i].progressionTarget?.decision {
+            case .deload, .deloadVolume: return true
+            default: return false
+            }
+        }
+        if !deloadIndices.isEmpty {
+            pendingDeload = PendingDeload(
+                exerciseIndices: deloadIndices,
+                exerciseNames: deloadIndices.map { exercises[$0].exerciseName }
+            )
+        }
+
+        // 9. Check if proactive (time-based) deload should be suggested. Skip
+        //    when a performance deload prompt is already pending so the user
+        //    isn't shown two deload prompts at once.
+        if pendingDeload == nil, let templateId = template.id as UUID? {
+            deloadSuggestion = try? await progressionService.shouldSuggestDeload(
+                userId: userId,
+                templateId: templateId
+            )
+        }
+
         isLoading = false
     }
 
@@ -1003,7 +986,7 @@ final class ActiveWorkoutViewModel {
     /// not-yet-completed pre-filled sets (and their GOAL snapshots) to match.
     func keepProgressing() async {
         guard let pending = pendingDeload else { return }
-        guard let userId = try? await supabase.auth.session.user.id else {
+        guard let userId = currentUserId else {
             pendingDeload = nil
             return
         }
@@ -1060,40 +1043,6 @@ final class ActiveWorkoutViewModel {
 
     // MARK: - Wave (5/3/1) Lifts
 
-    /// Where this lift is in its cycle. The last row it wrote names the wave
-    /// to run next (`programWeek`); a lift switched to 5/3/1 mid-history has an
-    /// autoregulated row there and starts at the 5s week. A cycle-end verdict
-    /// that departed from the book is surfaced for review until a session has
-    /// been completed on it — a `.wave` row is only ever written afterwards.
-    private func waveContext(
-        for dayExercise: WorkoutDayExercise,
-        trainingMax: TrainingMax,
-        latestTarget: ProgressionTarget?,
-        userId: UUID
-    ) async -> WaveContext {
-        let waveIndex = latestTarget?.programWeek ?? 0
-
-        var review: PendingTrainingMaxReview?
-        if trainingMax.source.deviatesFromBook,
-           let latestTarget, latestTarget.decision != .wave, latestTarget.programWeek == 0 {
-            let history = (try? await trainingMaxService.fetchHistory(userId: userId, exerciseId: dayExercise.exerciseId)) ?? []
-            if let previous = history.dropLast().last {
-                let bump = WaveProgression.cycleBump(
-                    exerciseName: dayExercise.exercise?.name ?? "",
-                    muscleGroup: dayExercise.exercise?.muscleGroup ?? "",
-                    equipment: dayExercise.exercise?.equipment ?? ""
-                )
-                review = PendingTrainingMaxReview(
-                    source: trainingMax.source,
-                    previousTrainingMax: previous.value,
-                    bookAlternative: previous.value + bump,
-                    reasoning: latestTarget.reasoning
-                )
-            }
-        }
-        return WaveContext(trainingMax: trainingMax.value, waveIndex: waveIndex, pendingReview: review)
-    }
-
     /// Three working rows from TM × wave percent. Without a context the rows
     /// carry the wave's reps and no weight, which is what the ledger shows
     /// while the TM card is up. The + set's target is its minimum; RPE is not
@@ -1133,14 +1082,9 @@ final class ActiveWorkoutViewModel {
     /// First time on a 5/3/1 lift: record the TM and fill in this session's sets.
     func setTrainingMax(exerciseIndex: Int, value: Double, source: TrainingMax.Source) async {
         guard exercises.indices.contains(exerciseIndex), value > 0,
-              let userId = try? await supabase.auth.session.user.id else { return }
+              let userId = currentUserId else { return }
         let exercise = exercises[exerciseIndex]
-        do {
-            try await trainingMaxService.insert(userId: userId, exerciseId: exercise.exerciseId, value: value, source: source)
-        } catch {
-            errorMessage = "Couldn't save your training max: \(error.localizedDescription)"
-            return
-        }
+        queueTrainingMax(userId: userId, exerciseId: exercise.exerciseId, value: value, source: source)
         let waveIndex = exercise.progressionTarget?.programWeek ?? 0
         exercises[exerciseIndex].waveContext = WaveContext(trainingMax: value, waveIndex: waveIndex, pendingReview: nil)
         trainingMaxEstimates[exercise.exerciseId] = nil
@@ -1149,23 +1093,26 @@ final class ActiveWorkoutViewModel {
         pushActivityUpdate()
     }
 
+    /// Through the outbox like every other workout write, so a 5/3/1 lift can
+    /// be started — and logged — without signal.
+    private func queueTrainingMax(userId: UUID, exerciseId: UUID, value: Double, source: TrainingMax.Source) {
+        SyncOutbox.shared.enqueue(.insertTrainingMax(TrainingMaxDraft(
+            id: UUID(), userId: userId, exerciseId: exerciseId, value: value, source: source, createdAt: Date()
+        )))
+        Task { await SyncOutbox.shared.flush() }
+    }
+
     /// Answer to the cycle-end review banner. Keeping the verdict just clears
     /// it; taking the book's alternative writes that TM and rebuilds the sets.
     func resolveTrainingMaxReview(exerciseIndex: Int, useBookAlternative: Bool) async {
         guard exercises.indices.contains(exerciseIndex),
               var context = exercises[exerciseIndex].waveContext,
               let review = context.pendingReview else { return }
-        if useBookAlternative, let userId = try? await supabase.auth.session.user.id {
-            let exercise = exercises[exerciseIndex]
-            do {
-                try await trainingMaxService.insert(
-                    userId: userId, exerciseId: exercise.exerciseId,
-                    value: review.bookAlternative, source: .bump
-                )
-            } catch {
-                errorMessage = "Couldn't update your training max: \(error.localizedDescription)"
-                return
-            }
+        if useBookAlternative, let userId = currentUserId {
+            queueTrainingMax(
+                userId: userId, exerciseId: exercises[exerciseIndex].exerciseId,
+                value: review.bookAlternative, source: .bump
+            )
             context.trainingMax = review.bookAlternative
         }
         context.pendingReview = nil
@@ -1175,75 +1122,46 @@ final class ActiveWorkoutViewModel {
         pushActivityUpdate()
     }
 
-    /// Writes the journal row for a completed wave session and, when the
-    /// deload week just finished, the cycle-end verdict and its TM row. The
-    /// AMRAP results of the cycle's first three waves are read back from the
-    /// rows those sessions wrote.
-    private func recordWaveSession(
-        _ exercise: ExerciseLogEntry,
-        context: WaveContext,
-        completedWorking: [SetEntry],
-        userId: UUID
-    ) async -> ProgressionTarget? {
-        let topSet = completedWorking.max(by: { $0.weight < $1.weight })
-        let amrap = topSet.map {
-            WaveProgression.AMRAPResult(waveIndex: context.waveIndex, weight: $0.weight, reps: $0.reps)
-        }
-
-        var verdict: WaveProgression.Verdict?
-        var nextTrainingMax = context.trainingMax
-        if context.wave.isDeload {
-            let rows = (try? await progressionService.fetchRecentTargets(
-                userId: userId, exerciseId: exercise.exerciseId,
-                workoutDayId: currentWorkoutDayId, limit: 3
-            )) ?? []
-            // Each row names the wave that followed it, so the wave it graded
-            // is one earlier. Only this cycle's three + sets count.
-            let amrapSets: [WaveProgression.AMRAPResult] = rows.compactMap { row in
-                guard row.decision == .wave, let next = row.programWeek, (1...3).contains(next),
-                      let w = row.previousWeight, let r = row.previousReps else { return nil }
-                return WaveProgression.AMRAPResult(waveIndex: next - 1, weight: w, reps: r)
-            }
-            let bump = WaveProgression.cycleBump(
-                exerciseName: exercise.exerciseName, muscleGroup: exercise.muscleGroup, equipment: exercise.equipment
-            )
-            let v = WaveProgression.cycleVerdict(
-                trainingMax: context.trainingMax, amrapSets: amrapSets, bump: bump, equipment: exercise.equipment
-            )
-            verdict = v
-            nextTrainingMax = v.newTrainingMax
-            try? await trainingMaxService.insert(
-                userId: userId, exerciseId: exercise.exerciseId, value: v.newTrainingMax, source: v.source
-            )
-        }
-
-        let target = WaveProgression.nextTarget(
-            exerciseId: exercise.exerciseId,
-            completedWaveIndex: context.waveIndex,
-            trainingMax: context.trainingMax,
-            nextTrainingMax: nextTrainingMax,
-            amrap: amrap,
-            verdict: verdict,
-            equipment: exercise.equipment
-        )
-        try? await progressionService.saveTarget(target, userId: userId, workoutDayId: currentWorkoutDayId)
-        return target
-    }
-
     func completeWorkout() async {
         guard let sessionId else { return }
+        // Checked before anything is torn down: a failure here used to return
+        // after the crash-recovery file was already deleted, losing the
+        // workout and leaving the completion overlay up for good.
+        guard let userId = currentUserId else {
+            errorMessage = "You've been signed out. Sign in again to finish — this workout is saved on your phone."
+            return
+        }
 
         // Immediately show completion overlay and freeze the timer
         completionSets = totalCompletedSets
         completionDuration = elapsedSeconds
-        isCompleting = true
         timerTask?.cancel()
         isLoading = true
+
+        let finishedAt = Date()
+        let duration = Int(finishedAt.timeIntervalSince(startTime))
+        // A backdated workout completes on the day it was logged for.
+        let isBackdated = !Calendar.current.isDateInToday(startTime)
+
+        // Hand the finish to the outbox *before* the recovery snapshot is
+        // cleared, so at every moment one of the two holds the workout. The
+        // completion is queued behind this session's sets and the
+        // finalization behind the completion: the engine reads this session
+        // back as history, so it must not run until all of it is on the server.
+        let snapshot = makeSavedState(sessionId: sessionId)
+        SyncOutbox.shared.enqueue(.completeSession(
+            sessionId: sessionId, durationSeconds: duration,
+            completedAt: isBackdated ? startTime : finishedAt
+        ))
+        SyncOutbox.shared.enqueue(.finalize(PendingFinalization(
+            sessionId: sessionId, userId: userId, workout: snapshot
+        )))
 
         // CRITICAL: Cancel the periodic auto-save BEFORE clearing the file.
         // Otherwise a sleeping auto-save tick can wake up mid-completion and
         // write the state back to disk after we've cleared it, causing the
         // "Resume workout?" prompt to appear for an already-finished workout.
+        isCompleting = true
         autoSaveTask?.cancel()
         autoSaveTask = nil
         WorkoutAutoSave.clear()
@@ -1253,215 +1171,76 @@ final class ActiveWorkoutViewModel {
         LiveActivityService.shared.endNow()
         unregisterIntentHandlers()
 
-        do {
-            guard let userId = try? await supabase.auth.session.user.id else {
-                errorMessage = "Not authenticated."
-                isLoading = false
-                return
-            }
+        // Refresh the home screen widget's last-workout date. The rest of
+        // the snapshot fills in on the next dashboard load.
+        WidgetService.updateAfterWorkoutCompletion(lastWorkoutDate: finishedAt)
 
-            let duration = Int(Date().timeIntervalSince(startTime))
+        // With signal this finishes in a second or two and the summary shows
+        // PRs and next targets as before. Without it, stop waiting: the
+        // summary says they'll follow, and the outbox carries on alone.
+        await SyncOutbox.shared.flush(waitingAtMost: .seconds(12))
+        let result = SyncOutbox.shared.finalizationResults[sessionId]
 
-            // If the workout was backdated (startedAt is before today),
-            // use startedAt as the completion date so it shows up on the correct day.
-            // Best-effort: if the session is already completed (e.g. from a resumed
-            // auto-save), this UPDATE is harmless. Using try? so a failure here
-            // doesn't prevent the summary from building — the user should always
-            // be able to dismiss a finished workout.
-            let isBackdated = !Calendar.current.isDateInToday(startTime)
-            try? await workoutService.completeSession(
-                sessionId: sessionId,
-                durationSeconds: duration,
-                completionDate: isBackdated ? startTime : nil
+        let exerciseSummaries: [WorkoutSummaryData.ExerciseSummary] = exercises.compactMap { exercise in
+            let completed = exercise.sets.filter(\.isCompleted)
+            guard !completed.isEmpty else { return nil }
+            let topSet = completed.max(by: { $0.weight < $1.weight })
+            return WorkoutSummaryData.ExerciseSummary(
+                id: exercise.exerciseId,
+                name: exercise.exerciseName,
+                muscleGroup: exercise.muscleGroup,
+                trainingMode: exercise.trainingMode,
+                setsCompleted: completed.count,
+                totalVolume: exercise.totalVolume,
+                topWeight: topSet?.weight ?? 0,
+                topReps: topSet?.reps ?? 0
             )
-
-            // Build exercise summaries
-            let exerciseSummaries: [WorkoutSummaryData.ExerciseSummary] = exercises.compactMap { exercise in
-                let completed = exercise.sets.filter(\.isCompleted)
-                guard !completed.isEmpty else { return nil }
-                let topSet = completed.max(by: { $0.weight < $1.weight })
-                return WorkoutSummaryData.ExerciseSummary(
-                    id: exercise.exerciseId,
-                    name: exercise.exerciseName,
-                    muscleGroup: exercise.muscleGroup,
-                    trainingMode: exercise.trainingMode,
-                    setsCompleted: completed.count,
-                    totalVolume: exercise.totalVolume,
-                    topWeight: topSet?.weight ?? 0,
-                    topReps: topSet?.reps ?? 0
-                )
-            }
-
-            // Run PR detection and progression calculations
-            var allNewPRs: [PRSummary] = []
-            var allDecisions: [ProgressionSummary] = []
-
-            for exercise in exercises {
-                let completedWorking = exercise.sets.filter { $0.isCompleted && $0.setType == .working }
-                guard !completedWorking.isEmpty else { continue }
-
-                // Convert SetEntry to WorkoutSet for the service
-                let workoutSets = completedWorking.map { set in
-                    WorkoutSet(
-                        id: set.savedSetId ?? UUID(),
-                        sessionId: sessionId,
-                        exerciseId: exercise.exerciseId,
-                        setNumber: set.setNumber,
-                        setType: set.setType,
-                        weight: set.weight,
-                        reps: set.reps,
-                        rpe: set.rpe,
-                        isPR: false,
-                        notes: nil,
-                        completedAt: Date(),
-                        createdAt: Date()
-                    )
-                }
-
-                // Detect PRs
-                if let newPRs = try? await progressionService.detectPRs(
-                    exerciseId: exercise.exerciseId,
-                    userId: userId,
-                    sessionId: sessionId,
-                    completedSets: workoutSets
-                ) {
-                    for pr in newPRs {
-                        allNewPRs.append(PRSummary(
-                            exerciseName: exercise.exerciseName,
-                            recordType: pr.recordType,
-                            value: pr.value,
-                            previousValue: nil
-                        ))
-                    }
-                }
-
-                // A wave lift's next prescription is its next wave, not the
-                // engine's read of recent sessions.
-                if exercise.progressionRule == .wave531, let context = exercise.waveContext {
-                    if let target = await recordWaveSession(
-                        exercise, context: context, completedWorking: completedWorking, userId: userId
-                    ) {
-                        allDecisions.append(ProgressionSummary(
-                            exerciseName: exercise.exerciseName,
-                            decision: target.decision,
-                            targetWeight: target.targetWeight,
-                            targetReps: target.targetRepRangeDisplay,
-                            reasoning: target.reasoning
-                        ))
-                    }
-                    continue
-                }
-
-                // Calculate next targets — scoped to this workout day so the same
-                // exercise on different days has independent progression.
-                // The current session is already marked completed, so
-                // fetchPreviousSetsForExercise includes it automatically.
-                let recentSessions = (try? await workoutService.fetchPreviousSetsForExercise(
-                    exerciseId: exercise.exerciseId,
-                    userId: userId,
-                    workoutDayId: currentWorkoutDayId,
-                    limit: 3
-                )) ?? []
-
-                if let target = progressionService.calculateTarget(
-                    exerciseId: exercise.exerciseId,
-                    trainingMode: exercise.trainingMode,
-                    setScheme: exercise.setScheme,
-                    equipment: exercise.equipment,
-                    recentSessions: recentSessions,
-                    repCap: exercise.repCap
-                ) {
-                    try? await progressionService.saveTarget(target, userId: userId, workoutDayId: currentWorkoutDayId)
-
-                    allDecisions.append(ProgressionSummary(
-                        exerciseName: exercise.exerciseName,
-                        decision: target.decision,
-                        targetWeight: target.targetWeight,
-                        targetReps: target.targetRepRangeDisplay,
-                        reasoning: target.reasoning
-                    ))
-                }
-            }
-
-            // Refresh the home screen widget's last-workout date. The rest of
-            // the snapshot fills in on the next dashboard load.
-            WidgetService.updateAfterWorkoutCompletion(lastWorkoutDate: Date())
-
-            // Auto-evaluate active goals against fresh training data and pull
-            // back any that JUST hit their target. Best-effort: failure here
-            // shouldn't break workout completion.
-            let completedGoals = (try? await goalService.evaluateActiveGoals(userId: userId)) ?? []
-
-            // Build summary with PR and progression data
-            var summary = WorkoutSummaryData(
-                duration: duration,
-                totalSets: totalCompletedSets,
-                totalVolume: totalVolume,
-                exerciseSummaries: exerciseSummaries,
-                newPRs: allNewPRs,
-                progressionDecisions: allDecisions,
-                iqPointsEarned: 0,
-                newBadges: []
-            )
-            summary.completedGoals = completedGoals
-            summary.workoutName = dayName.isEmpty ? templateName : "\(templateName) — \(dayName)"
-            summary.dayName = dayName
-            summary.workoutDate = startTime
-
-            // Compute performance grades from set feedback
-            let allFeedbacks = Array(setFeedback.values)
-            summary.performanceGrade = SetFeedbackEngine.computeSessionGrade(feedbacks: allFeedbacks)
-            summary.exercisePerformanceGrades = SetFeedbackEngine.computeExerciseGrades(
-                exercises: exercises, feedbacks: setFeedback
-            )
-
-            // Count baseline exercises (no progression target = first time logging)
-            // A wave lift's first session is fully prescribed from its TM, not a baseline.
-            let baselineExercises = exercises.filter {
-                $0.progressionTarget == nil && $0.waveContext == nil
-                    && $0.sets.contains(where: { $0.isCompleted && $0.setType == .working })
-            }
-            summary.baselineHypertrophyCount = baselineExercises.filter { $0.trainingMode == .hypertrophy }.count
-            summary.baselineStrengthCount = baselineExercises.filter { $0.trainingMode == .strength }.count
-
-            workoutSummary = summary
-
-            timerTask?.cancel()
-            autoSaveTask?.cancel()
-            cancelRestTimer()
-            UIApplication.shared.isIdleTimerDisabled = false
-
-            // Sync any offline sets that were queued
-            await syncOfflineSets()
-
-        } catch {
-            // Even if post-processing fails, never trap the user in the
-            // logging screen. Show a minimal summary so they can dismiss.
-            if workoutSummary == nil {
-                workoutSummary = WorkoutSummaryData(
-                    duration: Int(Date().timeIntervalSince(startTime)),
-                    totalSets: totalCompletedSets,
-                    totalVolume: totalVolume,
-                    exerciseSummaries: [],
-                    newPRs: [],
-                    progressionDecisions: [],
-                    iqPointsEarned: 0,
-                    newBadges: []
-                )
-            }
-            timerTask?.cancel()
-            autoSaveTask?.cancel()
-            cancelRestTimer()
-            UIApplication.shared.isIdleTimerDisabled = false
         }
+
+        var summary = WorkoutSummaryData(
+            duration: duration,
+            totalSets: totalCompletedSets,
+            totalVolume: totalVolume,
+            exerciseSummaries: exerciseSummaries,
+            newPRs: result?.newPRs ?? [],
+            progressionDecisions: result?.decisions ?? [],
+            iqPointsEarned: 0,
+            newBadges: []
+        )
+        summary.progressionPending = result == nil
+        summary.completedGoals = result?.completedGoals ?? []
+        summary.workoutName = dayName.isEmpty ? templateName : "\(templateName) — \(dayName)"
+        summary.dayName = dayName
+        summary.workoutDate = startTime
+
+        // Compute performance grades from set feedback
+        let allFeedbacks = Array(setFeedback.values)
+        summary.performanceGrade = SetFeedbackEngine.computeSessionGrade(feedbacks: allFeedbacks)
+        summary.exercisePerformanceGrades = SetFeedbackEngine.computeExerciseGrades(
+            exercises: exercises, feedbacks: setFeedback
+        )
+
+        // Count baseline exercises (no progression target = first time logging)
+        // A wave lift's first session is fully prescribed from its TM, not a baseline.
+        let baselineExercises = exercises.filter {
+            $0.progressionTarget == nil && $0.waveContext == nil
+                && $0.sets.contains(where: { $0.isCompleted && $0.setType == .working })
+        }
+        summary.baselineHypertrophyCount = baselineExercises.filter { $0.trainingMode == .hypertrophy }.count
+        summary.baselineStrengthCount = baselineExercises.filter { $0.trainingMode == .strength }.count
+
+        workoutSummary = summary
+
+        cancelRestTimer()
+        UIApplication.shared.isIdleTimerDisabled = false
         isLoading = false
     }
 
     func abandonWorkout() async {
         guard let sessionId else { return }
 
-        // Cancel auto-save and clear state BEFORE the network call so a
-        // sleeping auto-save tick can't fire mid-await and re-save the file.
+        // Cancel auto-save and clear state so a sleeping auto-save tick can't
+        // fire and re-save the file.
         autoSaveTask?.cancel()
         autoSaveTask = nil
         WorkoutAutoSave.clear()
@@ -1470,10 +1249,11 @@ final class ActiveWorkoutViewModel {
         LiveActivityService.shared.endNow()
         unregisterIntentHandlers()
 
-        do {
-            try await workoutService.abandonSession(sessionId: sessionId)
-        } catch {
-            // Best-effort, still dismiss
+        // A session the server never saw (started in a dead zone) is simply
+        // dropped from the queue; otherwise the abandon is queued behind it.
+        if !SyncOutbox.shared.discardUnsentSession(sessionId) {
+            SyncOutbox.shared.enqueue(.abandonSession(sessionId: sessionId))
+            Task { await SyncOutbox.shared.flush() }
         }
 
         timerTask?.cancel()
@@ -1497,7 +1277,6 @@ final class ActiveWorkoutViewModel {
             return
         }
 
-        exercises[exerciseIndex].sets[setIndex].isSaving = true
         errorMessage = nil
 
         // Only persist a target when the engine actually prescribed one.
@@ -1511,44 +1290,28 @@ final class ActiveWorkoutViewModel {
         let targetReps = hasPrescription ? set.targetReps : nil
         let targetRPE = hasPrescription ? set.targetRPE : nil
 
-        do {
-            let savedSet = try await workoutService.saveSet(
-                sessionId: sessionId,
-                exerciseId: exercises[exerciseIndex].exerciseId,
-                setNumber: set.setNumber,
-                setType: set.setType,
-                weight: set.weight,
-                reps: set.reps,
-                rpe: set.rpe,
-                notes: set.notes,
-                targetWeight: targetWeight,
-                targetReps: targetReps,
-                targetRPE: targetRPE
-            )
-
-            exercises[exerciseIndex].sets[setIndex].savedSetId = savedSet.id
-            exercises[exerciseIndex].sets[setIndex].isCompleted = true
-            exercises[exerciseIndex].sets[setIndex].isSaving = false
-        } catch {
-            // Offline fallback: queue the set for later sync
-            let pending = PendingSet(
-                sessionId: sessionId,
-                exerciseId: exercises[exerciseIndex].exerciseId,
-                setNumber: set.setNumber,
-                setType: set.setType,
-                weight: set.weight,
-                reps: set.reps,
-                rpe: set.rpe,
-                targetWeight: targetWeight,
-                targetReps: targetReps,
-                targetRPE: targetRPE
-            )
-            OfflineSetQueue.shared.enqueue(pending)
-
-            // Still mark as completed locally so the user can continue
-            exercises[exerciseIndex].sets[setIndex].isCompleted = true
-            exercises[exerciseIndex].sets[setIndex].isSaving = false
-        }
+        // The set is logged the moment it's tapped; the upload happens in
+        // order behind it. Waiting on the network here used to freeze the
+        // Log button for up to a minute on a weak signal.
+        let setId = UUID()
+        SyncOutbox.shared.enqueue(.saveSet(SetDraft(
+            id: setId,
+            sessionId: sessionId,
+            exerciseId: exercises[exerciseIndex].exerciseId,
+            setNumber: set.setNumber,
+            setType: set.setType,
+            weight: set.weight,
+            reps: set.reps,
+            rpe: set.rpe,
+            notes: set.notes,
+            targetWeight: targetWeight,
+            targetReps: targetReps,
+            targetRPE: targetRPE,
+            completedAt: Date()
+        )))
+        exercises[exerciseIndex].sets[setIndex].savedSetId = setId
+        exercises[exerciseIndex].sets[setIndex].isCompleted = true
+        Task { await SyncOutbox.shared.flush() }
 
         // Check for inline PRs (weight PR and rep PR)
         let completedSet = exercises[exerciseIndex].sets[setIndex]
@@ -1583,10 +1346,10 @@ final class ActiveWorkoutViewModel {
                 prCelebration = PRCelebration(
                     exerciseName: exerciseName,
                     prType: .weight,
-                    newValue: "\(formatWeightForPR(completedSet.weight)) lbs × \(completedSet.reps)",
-                    previousValue: heaviest.map { "\(formatWeightForPR($0.weight)) lbs × \($0.reps)" } ?? "None",
+                    newValue: "\(formatWeightForPR(completedSet.weight)) \(WeightUnit.current.displayName) × \(completedSet.reps)",
+                    previousValue: heaviest.map { "\(formatWeightForPR($0.weight)) \(WeightUnit.current.displayName) × \($0.reps)" } ?? "None",
                     previousDate: heaviest?.achievedAt,
-                    delta: heaviest.map { _ in "+\(formatWeightForPR(weightDelta)) lbs" },
+                    delta: heaviest.map { _ in "+\(formatWeightForPR(weightDelta)) \(WeightUnit.current.displayName)" },
                     percentImprovement: heaviest.map { (weightDelta / $0.weight) * 100 },
                     estimated1RM: est1RM
                 )
@@ -1609,8 +1372,8 @@ final class ActiveWorkoutViewModel {
                 prCelebration = PRCelebration(
                     exerciseName: exerciseName,
                     prType: .reps,
-                    newValue: "\(formatWeightForPR(completedSet.weight)) lbs × \(completedSet.reps)",
-                    previousValue: "\(formatWeightForPR(previous.weight)) lbs × \(previous.reps)",
+                    newValue: "\(formatWeightForPR(completedSet.weight)) \(WeightUnit.current.displayName) × \(completedSet.reps)",
+                    previousValue: "\(formatWeightForPR(previous.weight)) \(WeightUnit.current.displayName) × \(previous.reps)",
                     previousDate: previous.achievedAt,
                     delta: "+\(repDelta) reps",
                     percentImprovement: (Double(repDelta) / Double(previous.reps)) * 100,
@@ -1706,14 +1469,22 @@ final class ActiveWorkoutViewModel {
         let set = exercises[exerciseIndex].sets[setIndex]
         guard set.isCompleted, let savedId = set.savedSetId else { return }
 
-        do {
-            try await workoutService.deleteSet(id: savedId)
-            exercises[exerciseIndex].sets[setIndex].isCompleted = false
-            exercises[exerciseIndex].sets[setIndex].savedSetId = nil
-            setFeedback.removeValue(forKey: set.id)
-            saveWorkoutState()
-        } catch {
-            errorMessage = "Failed to undo set."
+        discardSavedSet(id: savedId)
+        exercises[exerciseIndex].sets[setIndex].isCompleted = false
+        exercises[exerciseIndex].sets[setIndex].savedSetId = nil
+        setFeedback.removeValue(forKey: set.id)
+        saveWorkoutState()
+    }
+
+    /// Undoes a logged set on the server. A set whose insert is still queued
+    /// is simply taken out of the queue; otherwise the delete is queued behind
+    /// everything else, so an undo works without signal too. (Before, a set
+    /// logged offline had no id and could never be undone, and removing one
+    /// left its insert queued to reappear later.)
+    private func discardSavedSet(id: UUID) {
+        if !SyncOutbox.shared.cancelQueuedSet(id: id) {
+            SyncOutbox.shared.enqueue(.deleteSet(id: id))
+            Task { await SyncOutbox.shared.flush() }
         }
     }
 
@@ -1847,14 +1618,8 @@ final class ActiveWorkoutViewModel {
 
         let set = exercises[exerciseIndex].sets[setIndex]
 
-        // If completed, delete from DB first
         if let savedId = set.savedSetId {
-            do {
-                try await workoutService.deleteSet(id: savedId)
-            } catch {
-                errorMessage = "Failed to remove set."
-                return
-            }
+            discardSavedSet(id: savedId)
         }
 
         exercises[exerciseIndex].sets.remove(at: setIndex)
@@ -1915,7 +1680,12 @@ final class ActiveWorkoutViewModel {
         // cleared it in completeWorkout/abandonWorkout.
         guard !isCompleting else { return }
         guard let sessionId else { return }
+        WorkoutAutoSave.save(makeSavedState(sessionId: sessionId))
+    }
 
+    /// The serializable workout: the crash-recovery snapshot, and what a
+    /// queued finalization runs from.
+    private func makeSavedState(sessionId: UUID) -> SavedWorkoutState {
         let savedExercises = exercises.map { exercise in
             SavedExerciseState(
                 exerciseId: exercise.exerciseId,
@@ -1951,7 +1721,7 @@ final class ActiveWorkoutViewModel {
             )
         }
 
-        let state = SavedWorkoutState(
+        return SavedWorkoutState(
             sessionId: sessionId,
             workoutDayId: currentWorkoutDayId,
             templateName: templateName,
@@ -1959,7 +1729,6 @@ final class ActiveWorkoutViewModel {
             startTime: startTime,
             exercises: savedExercises
         )
-        WorkoutAutoSave.save(state)
     }
 
     /// Restores workout state from a saved snapshot (crash recovery).
@@ -2023,7 +1792,7 @@ final class ActiveWorkoutViewModel {
     /// `startWorkout` makes resolve identically. Sets are left untouched; only
     /// exercise-level context is filled in.
     func hydrateRecoveredContext() async {
-        guard let userId = try? await supabase.auth.session.user.id else { return }
+        guard let userId = currentUserId else { return }
         let exerciseIds = exercises.map(\.exerciseId)
 
         async let previousDataTask = workoutService.fetchPreviousSetsForExercises(
@@ -2036,13 +1805,25 @@ final class ActiveWorkoutViewModel {
             exerciseIds: exerciseIds,
             workoutDayId: currentWorkoutDayId
         )
-        let previousData = (try? await previousDataTask) ?? [:]
-        let targets = (try? await targetsTask) ?? [:]
-
-        for exerciseId in exerciseIds {
-            if let baseline = try? await progressionService.fetchPRBaseline(userId: userId, exerciseId: exerciseId) {
-                prBaselines[exerciseId] = baseline
+        let previousData: [UUID: [WorkoutSet]]
+        let targets: [UUID: ProgressionTarget]
+        if let fetched = try? await previousDataTask {
+            previousData = fetched
+            targets = (try? await targetsTask) ?? [:]
+            for exerciseId in exerciseIds {
+                if let baseline = try? await progressionService.fetchPRBaseline(userId: userId, exerciseId: exerciseId) {
+                    prBaselines[exerciseId] = baseline
+                }
             }
+        } else if let dayId = currentWorkoutDayId,
+                  let cached = OfflineCache.loadDayContext(userId: userId, dayId: dayId) {
+            // Resumed in a dead zone: the same copy an offline start uses.
+            previousData = cached.previousSets
+            targets = cached.targets
+            prBaselines.merge(cached.prBaselines) { current, _ in current }
+        } else {
+            previousData = [:]
+            targets = [:]
         }
 
         for i in exercises.indices {
@@ -2104,10 +1885,6 @@ final class ActiveWorkoutViewModel {
         }
     }
 
-    /// Syncs any pending offline sets.
-    func syncOfflineSets() async {
-        await OfflineSetQueue.shared.syncPendingSets()
-    }
 
     // MARK: - Exercise Substitution
 
@@ -2123,7 +1900,7 @@ final class ActiveWorkoutViewModel {
         // on this same workout day). Filter to working-only so the warmup-bleed-into-
         // working-set bug doesn't reappear via the substitution path.
         var previousSets: [WorkoutSet] = []
-        if let userId = try? await supabase.auth.session.user.id {
+        if let userId = currentUserId {
             let history = (try? await workoutService.fetchPreviousSetsForExercise(
                 exerciseId: newExercise.id,
                 userId: userId,

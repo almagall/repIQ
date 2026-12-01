@@ -67,8 +67,9 @@ enum WaveProgression {
         round(oneRM * 0.90, to: ProgressionService.weightIncrement(for: equipment))
     }
 
-    /// The book bumps squat and deadlift by 10 lb per cycle and press and bench
-    /// by 5. The library files the deadlift under `back`, so lower-body is
+    /// The book bumps squat and deadlift by 10 lb (5 kg) per cycle and press
+    /// and bench by 5 lb (2.5 kg) — one or two barbell increments in either
+    /// unit. The library files the deadlift under `back`, so lower-body is
     /// muscle group *or* name.
     static func cycleBump(exerciseName: String, muscleGroup: String, equipment: String) -> Double {
         let increment = ProgressionService.weightIncrement(for: equipment)

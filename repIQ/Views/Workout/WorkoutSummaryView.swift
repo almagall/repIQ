@@ -195,6 +195,27 @@ struct WorkoutSummaryView: View {
                     }
                 }
 
+                // Couldn't reach the server: the workout is saved, but PRs and
+                // next targets are computed there once it's reachable.
+                if summary.progressionPending {
+                    RQCard {
+                        HStack(alignment: .top, spacing: RQSpacing.md) {
+                            Image(systemName: "icloud.and.arrow.up")
+                                .font(.system(size: 18))
+                                .foregroundColor(RQColors.warning)
+                            VStack(alignment: .leading, spacing: RQSpacing.xs) {
+                                Text("Saved on your phone")
+                                    .font(RQTypography.headline)
+                                    .foregroundColor(RQColors.textPrimary)
+                                Text("Couldn't reach the server. Your workout will upload automatically, and your PRs and next-session targets update once it does.")
+                                    .font(RQTypography.caption)
+                                    .foregroundColor(RQColors.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+
                 // Next session progression
                 if !summary.progressionDecisions.isEmpty {
                     VStack(alignment: .leading, spacing: RQSpacing.md) {
@@ -453,7 +474,7 @@ struct WorkoutSummaryView: View {
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
 
-                    Text("\(formatWeight(progression.targetWeight)) lbs for \(progression.targetReps) \(progression.targetReps == "1" ? "rep" : "reps")")
+                    Text("\(formatWeight(progression.targetWeight)) \(WeightUnit.current.displayName) for \(progression.targetReps) \(progression.targetReps == "1" ? "rep" : "reps")")
                         .font(RQTypography.numbersSmall)
                         .foregroundColor(RQColors.textPrimary)
                 }
@@ -488,13 +509,13 @@ struct WorkoutSummaryView: View {
     private func formatPRValue(_ value: Double, type: RecordType) -> String {
         switch type {
         case .weight:
-            return "\(formatWeight(value)) lbs"
+            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
         case .reps:
             return "\(Int(value)) reps"
         case .volume:
             return formatVolume(value)
         case .estimated1rm:
-            return "\(formatWeight(value)) lbs"
+            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
         }
     }
 

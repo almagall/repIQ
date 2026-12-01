@@ -12,11 +12,21 @@ final class TemplateListViewModel {
     func loadTemplates() async {
         isLoading = true
         errorMessage = nil
+        guard let userId = supabase.auth.currentUser?.id else {
+            isLoading = false
+            return
+        }
         do {
-            guard let userId = try? await supabase.auth.session.user.id else { return }
             templates = try await templateService.fetchTemplates(userId: userId)
+            OfflineCache.saveTemplates(templates, userId: userId)
         } catch {
-            errorMessage = "Failed to load templates."
+            // Offline: the copy saved on this phone, so the program is still
+            // there in a dead zone.
+            if let cached = OfflineCache.loadTemplates(userId: userId) {
+                templates = cached
+            } else {
+                errorMessage = "Failed to load templates."
+            }
         }
         isLoading = false
     }

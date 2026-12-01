@@ -144,13 +144,17 @@ Critical to keep in your head when touching anything that writes data.
 - Profile is auto-created by a DB trigger on auth signup. If email confirmation delays the trigger, `RootView.AppState.syncUsernameFromMetadata()` patches the username on next sign-in (`repIQ/Views/App/RootView.swift`).
 - Auth client config: `repIQ/Config/Supabase.swift`. Anon key in source (safe — public).
 
-### Layer 2: OfflineSetQueue (local file-based queue)
+### Layer 2: SyncOutbox (ordered, durable write queue) + OfflineCache
 
-- File: `Documents/pending_sets.json`.
-- Triggered when `WorkoutService.saveSet()` throws (network failure).
-- Set marked completed locally so the user keeps lifting; re-sync fires on `NetworkMonitor.onReconnect`.
-- Per-set retry; no exponential backoff.
-- See `repIQ/Services/OfflineSetQueue.swift`.
+- **Every workout write goes through `SyncOutbox`** (`repIQ/Services/SyncOutbox.swift`, file `Documents/sync_outbox.json`): create session, save set, delete set, complete session, abandon, insert training max, and **finalize**. Writes are enqueued first and sent in the background, so logging a set is instant and works with no signal. (Replaced `OfflineSetQueue`, which only retried sets — a workout finished offline was never marked complete and never got its progression row. Its `pending_sets.json` is migrated on first launch.)
+- **Strict FIFO.** A set can't land before its session exists, and a finalization must not read history before its sets and completion are on the server. The drain stops at the first failure and retries on reconnect, at launch and on return to foreground.
+- **Every op is idempotent.** Ids are generated on the device (`SessionDraft`, `SetDraft`, `TrainingMaxDraft`) and inserts are insert-or-ignore on that id, so replaying an op whose response was lost is harmless. `completed_at` is the time the set/workout actually happened, not the sync time.
+- **Only a database rejection (`PostgrestError`, excluding PGRST30x auth) counts toward dropping a write** (after 5). Any other failure just waits — misclassifying an error must never lose a workout.
+- **Finalization** (`WorkoutFinalizer`, `PendingFinalization`): PR detection, the engine / 5/3/1 progression row, cycle verdict, goals — run from a `SavedWorkoutState` snapshot. Network failures throw (a target computed from a silently failed history fetch is a wrong target). Progress is checkpointed per exercise so a retry doesn't write a second progression row. `completeWorkout` waits ≤12s for it; otherwise the summary shows "Saved on your phone" and PRs/targets arrive with the sync.
+- **The completion is queued before the crash-recovery snapshot is cleared**, so one of the two always holds the workout.
+- **Offline start:** `OfflineCache` (Application Support, per user) keeps the template list and, per workout day, a `WorkoutDayContext` (previous sets, targets, TMs, wave contexts, PR baselines). Written on every online start, after each finalization, and warmed for the current program's days from the dashboard. A start with no signal prescribes from it and shows a notice; a context missing targets or TMs (`isComplete == false`) is never cached over a good one.
+- Use `supabase.auth.currentUser` (stored session) in offline-capable paths, never `auth.session` — that one refreshes over the network and throws offline.
+- Known limit: two sessions of the **same day** in a row, both offline, means the second is prescribed from the copy saved before the first. The engine catches up when the finalizations run.
 
 ### Layer 3: WorkoutAutoSave (crash recovery snapshot)
 
@@ -164,6 +168,22 @@ Critical to keep in your head when touching anything that writes data.
 **Conflict policy:** last-write-wins. There's no merge logic. Don't add one without a real reason.
 
 ---
+
+## Weight units
+
+- **Stored weights are in the user's unit** (`profiles.weight_unit`, `lbs` | `kg`). Nothing in the app converts a weight it reads: the engine, PR checks, adherence and charts treat stored numbers as plain numbers.
+- **Switching converts the user's whole history server-side** in one transaction: `switch_weight_unit(new_unit)` (`supabase/migrations/20261130_switch_weight_unit.sql`) converts `workout_sets`, `progression_log`, `training_maxes`, weight/volume/e1RM `personal_records`, goals whose `unit` starts with the old unit (label included), and `monthly_wrapped` scalar columns. **Never write `weight_unit` directly** — that relabels every number without converting it. `ProfileService.switchWeightUnit` is the only writer.
+- **Conversion is exact and reversible** (2 dp; going to lb, values within 0.015 lb of a quarter pound snap onto it — `convert_weight_value`). lb → kg → lb returns identical rows (verified by fingerprinting every weight). Targets are *not* rounded in SQL — rounding to plates in both directions drifted (25 lb → 12.5 kg → 30 lb). Instead `perSetTarget` snaps a loaded target to the nearest increment (`ProgressionTarget.onIncrement`), so a converted 70.31 kg is prescribed as 70.
+- **`WeightUnit.current`** (UserDefaults, set from the profile at launch and on switch) supplies only unit-dependent *constants* and labels: `increment(for:)` (5 lb / 2.5 kg), `barWeight` (45 / 20), `plates` (kg: 25/20/15/10/5/2.5/1.25, IWF colours in `PlateBreakdownView`), logger `fineStep`/`coarseStep`, `symbol`/`displayName`. 5/3/1 cycle bumps are one or two barbell increments, so +5/+10 lb become +2.5/+5 kg automatically.
+- **The switch is refused while a workout is open or `SyncOutbox` has pending work** — both hold old-unit numbers that would land after the conversion.
+- Cached `WorkoutDayContext`s carry their unit and are discarded on read after a switch. Rep Sheet decks are rendered snapshots and label themselves (`RepSheetContent.weightUnit`, absent = lbs).
+- Things defined in pounds convert explicitly: strength-standard ratios are unit-free (bodyweight in the user's unit via `fromKilograms`), the Volume Hammer threshold uses `toPounds`. Body weight stays in kg (`profiles.body_weight_kg`).
+- The ledger's BEAT/MATCH/MISS treats weights within half a fine step as the same load, so the first session after a switch doesn't read 70 kg vs 70.31 kg as a miss.
+- Not yet unit-aware: onboarding (body weight input and goal presets are lb; new users start in lb and can switch).
+
+## Database migrations
+
+**The live project has no migration history** — every file under `supabase/migrations/` was applied by hand in the SQL editor. **Never run `supabase db push`**: it would re-run all of them against production. Apply a new migration on its own with `supabase db query --remote -f supabase/migrations/<file>.sql` (CLI linked with `supabase link --project-ref yuwtotiahdmnjplrumdu`, signed in with the GitHub-based Supabase account), and check the live schema read-only first (`supabase db query --remote --read-only "..."`). New functions are granted to `anon` by default in Supabase; revoke it explicitly.
 
 ## Progression engine — the heart of the app
 
@@ -489,7 +509,7 @@ Raised surfaces go through **`.rqSheet(fill:radius:elevated:)`**, which supplies
 - **ViewModels** are `@Observable final class`. They run on the main actor by default in iOS 17+ Swift 6 mode (project sets `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`).
 - **Persistence**: Supabase first; OfflineSetQueue is a fallback, not a primary write target.
 - **Time**: store as `Date` (UTC under the hood). Display via `relativeDisplay` extension or `formatted(...)`.
-- **No `print` in committed code.** Swallow errors at boundaries (Supabase services already do this).
+- **No `print` in committed code.** Swallow errors at boundaries (Supabase services already do this) — except workout writes, which go through `SyncOutbox` and must not be swallowed.
 - **Comments**: only for the "why" — hidden invariants, workarounds for specific bugs, surprising behavior. No restating what well-named code already says.
 - **Filesystem-synchronized groups**: drop new Swift files anywhere under `repIQ/` and they're auto-included in the main app target. The widget target needs manual `project.pbxproj` edits.
 

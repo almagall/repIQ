@@ -24,8 +24,8 @@ enum PRType: Equatable {
 /// from `PersonalRecord` because the rep PR here is "most reps at this exact
 /// weight", whereas `personal_records.reps` is most reps at any weight (one
 /// row per type, so it cannot hold a per-weight best).
-struct PRBaseline {
-    struct Mark {
+struct PRBaseline: Codable {
+    struct Mark: Codable {
         var weight: Double
         var reps: Int
         var achievedAt: Date
@@ -232,6 +232,9 @@ struct WorkoutSummaryData: Identifiable {
     var exercisePerformanceGrades: [ExercisePerformanceGrade] = []
     var baselineHypertrophyCount: Int = 0
     var baselineStrengthCount: Int = 0
+    /// The finish was saved but the server hasn't run PRs and next targets
+    /// yet (no signal) — they arrive with the next sync, not on this screen.
+    var progressionPending = false
 
     // Context for sharing
     var workoutName: String = ""

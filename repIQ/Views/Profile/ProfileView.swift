@@ -2,8 +2,11 @@ import SwiftUI
 import Supabase
 
 struct ProfileView: View {
+    @Environment(WorkoutCoordinator.self) private var workoutCoordinator
     @State private var viewModel = ProfileViewModel()
     @State private var showWeightUnitPicker = false
+    /// The unit picked in the dialog, awaiting the conversion warning.
+    @State private var pendingUnit: WeightUnit?
     @State private var showRestTimerPicker = false
     @State private var username = ""
     @State private var gymName: String?
@@ -233,13 +236,42 @@ struct ProfileView: View {
                 }
             }
             .confirmationDialog("Weight Unit", isPresented: $showWeightUnitPicker) {
-                Button("lbs") {
-                    Task { await viewModel.updateWeightUnit(.lbs) }
-                }
-                Button("kg") {
-                    Task { await viewModel.updateWeightUnit(.kg) }
+                ForEach(WeightUnit.allCases, id: \.self) { unit in
+                    if unit != viewModel.profile?.safeWeightUnit {
+                        Button(unit.displayName) { pendingUnit = unit }
+                    }
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            // Switching rewrites history, so it says so before doing it.
+            .alert(
+                "Switch to \(pendingUnit?.displayName ?? "")?",
+                isPresented: Binding(get: { pendingUnit != nil }, set: { if !$0 { pendingUnit = nil } }),
+                presenting: pendingUnit
+            ) { unit in
+                Button("Convert") {
+                    Task {
+                        await viewModel.switchWeightUnit(
+                            to: unit, workoutInProgress: workoutCoordinator.activeViewModel != nil
+                        )
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { unit in
+                Text("Every weight you've logged — sets, PRs, training maxes, targets and goals — will be converted to \(unit.displayName). Next-session targets are rounded to the nearest \(unit == .kg ? "2.5 kg" : "5 lbs"). You can switch back at any time.")
+            }
+            .alert(
+                "Couldn't change units",
+                isPresented: Binding(get: { viewModel.unitSwitchError != nil }, set: { if !$0 { viewModel.unitSwitchError = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(viewModel.unitSwitchError ?? "")
+            }
+            .overlay {
+                if viewModel.isSwitchingUnit {
+                    LoadingOverlay(message: "Converting your history…")
+                }
             }
             .confirmationDialog("Rest Timer", isPresented: $showRestTimerPicker) {
                 ForEach(restTimerOptions, id: \.self) { seconds in
