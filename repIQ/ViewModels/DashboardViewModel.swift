@@ -37,13 +37,22 @@ final class DashboardViewModel {
 
     func loadDashboard() async {
         isLoading = true
-        do {
-            guard let userId = try? await supabase.auth.session.user.id else { return }
+        // From the stored session: `auth.session` refreshes over the network
+        // and throws offline, which used to leave the dashboard empty — and
+        // Start Workout dead — in a gym with no signal.
+        guard let userId = supabase.auth.currentUser?.id else {
+            isLoading = false
+            return
+        }
 
+        // Templates load on their own so that, offline, the saved copy still
+        // lets a workout start even though everything below fails.
+        await loadTemplates(userId: userId)
+
+        do {
             async let sessions = workoutService.fetchRecentSessions(userId: userId, limit: 1)
             async let setCount = workoutService.fetchWeeklySetCount(userId: userId)
             async let allSessions = workoutService.fetchAllSessions(userId: userId)
-            async let templates = templateService.fetchTemplates(userId: userId)
             async let lastPR = fetchLastPRSummary(userId: userId)
             async let verdict = scopedProgressionVerdict(userId: userId)
 
@@ -71,10 +80,6 @@ final class DashboardViewModel {
             // All training dates (day granularity) for calendar view
             allTrainingDates = Set(completedDates.map { calendar.startOfDay(for: $0) })
 
-            let loadedTemplates = try await templates
-            self.templates = loadedTemplates
-            templateCount = loadedTemplates.count
-
             let resolvedLastPR = try? await lastPR
 
             WidgetService.sync(WidgetService.Snapshot(
@@ -84,10 +89,45 @@ final class DashboardViewModel {
             ))
 
             await refreshPriorMonthWrapped(userId: userId)
+            warmOfflineCache(userId: userId)
         } catch {
             // Silently handle - dashboard is non-critical
         }
         isLoading = false
+    }
+
+    private func loadTemplates(userId: UUID) async {
+        do {
+            let loaded = try await templateService.fetchTemplates(userId: userId)
+            templates = loaded
+            OfflineCache.saveTemplates(loaded, userId: userId)
+        } catch {
+            if let cached = OfflineCache.loadTemplates(userId: userId) {
+                templates = cached
+            }
+        }
+        templateCount = templates.count
+    }
+
+    // MARK: - Offline cache
+
+    /// Day ids warmed during this run of the app; one refresh per launch is
+    /// plenty, and the dashboard reloads often.
+    private static var warmedDayIds: Set<UUID> = []
+
+    /// Saves what each day of the current program needs to start offline, so
+    /// the first workout in a dead zone isn't a blank one. The current
+    /// program is the template trained last, else the first one.
+    private func warmOfflineCache(userId: UUID) {
+        let current = templates.first { $0.id == recentSession?.templateId } ?? templates.first
+        let days = (current?.workoutDays ?? []).filter { !Self.warmedDayIds.contains($0.id) }
+        guard !days.isEmpty else { return }
+        Self.warmedDayIds.formUnion(days.map(\.id))
+        Task {
+            for day in days {
+                try? await WorkoutDayContextLoader().refresh(userId: userId, day: day)
+            }
+        }
     }
 
     // MARK: - Monthly Wrapped

@@ -166,15 +166,10 @@ struct WorkoutService: Sendable {
 
     // MARK: - Session CRUD
 
-    /// Creates a new in-progress workout session.
-    /// - Parameter startDate: The date to record for this workout. Defaults to now.
-    func createSession(
-        userId: UUID,
-        templateId: UUID?,
-        workoutDayId: UUID?,
-        startDate: Date = Date()
-    ) async throws -> WorkoutSession {
-        struct CreateSession: Encodable {
+    /// Inserts an in-progress session the client created. Insert-or-ignore
+    /// on the client-generated id, so a replay after a lost response is a no-op.
+    func insertSession(_ draft: SessionDraft) async throws {
+        struct Row: Encodable {
             let id: UUID
             let user_id: String
             let template_id: String?
@@ -183,27 +178,21 @@ struct WorkoutService: Sendable {
             let started_at: String
         }
 
-        let sessionId = UUID()
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        let payload = CreateSession(
-            id: sessionId,
-            user_id: userId.uuidString,
-            template_id: templateId?.uuidString,
-            workout_day_id: workoutDayId?.uuidString,
-            status: "in_progress",
-            started_at: formatter.string(from: startDate)
-        )
-
-        let session: WorkoutSession = try await supabase.from("workout_sessions")
-            .insert(payload)
-            .select()
-            .single()
+        try await supabase.from("workout_sessions")
+            .upsert(
+                Row(
+                    id: draft.id,
+                    user_id: draft.userId.uuidString,
+                    template_id: draft.templateId?.uuidString,
+                    workout_day_id: draft.workoutDayId?.uuidString,
+                    status: "in_progress",
+                    started_at: Self.timestamp(draft.startedAt)
+                ),
+                onConflict: "id",
+                returning: .minimal,
+                ignoreDuplicates: true
+            )
             .execute()
-            .value
-
-        return session
     }
 
     /// Updates session status to completed with timestamps.
@@ -248,22 +237,10 @@ struct WorkoutService: Sendable {
 
     // MARK: - Set CRUD
 
-    /// Inserts a completed set. Returns the created WorkoutSet with server ID.
-    func saveSet(
-        sessionId: UUID,
-        exerciseId: UUID,
-        setNumber: Int,
-        setType: SetType,
-        weight: Double,
-        reps: Int,
-        rpe: Double?,
-        isPR: Bool = false,
-        notes: String? = nil,
-        targetWeight: Double? = nil,
-        targetReps: Int? = nil,
-        targetRPE: Double? = nil
-    ) async throws -> WorkoutSet {
-        struct CreateSet: Encodable {
+    /// Inserts a logged set under its client-generated id. Insert-or-ignore,
+    /// so a replay after a lost response can't duplicate the set.
+    func insertSet(_ draft: SetDraft) async throws {
+        struct Row: Encodable {
             let id: UUID
             let session_id: String
             let exercise_id: String
@@ -280,34 +257,35 @@ struct WorkoutService: Sendable {
             let target_rpe: Double?
         }
 
+        try await supabase.from("workout_sets")
+            .upsert(
+                Row(
+                    id: draft.id,
+                    session_id: draft.sessionId.uuidString,
+                    exercise_id: draft.exerciseId.uuidString,
+                    set_number: draft.setNumber,
+                    set_type: draft.setType.rawValue,
+                    weight: draft.weight,
+                    reps: draft.reps,
+                    rpe: draft.rpe,
+                    is_pr: false,
+                    completed_at: Self.timestamp(draft.completedAt),
+                    notes: draft.notes,
+                    target_weight: draft.targetWeight,
+                    target_reps: draft.targetReps,
+                    target_rpe: draft.targetRPE
+                ),
+                onConflict: "id",
+                returning: .minimal,
+                ignoreDuplicates: true
+            )
+            .execute()
+    }
+
+    private static func timestamp(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        let payload = CreateSet(
-            id: UUID(),
-            session_id: sessionId.uuidString,
-            exercise_id: exerciseId.uuidString,
-            set_number: setNumber,
-            set_type: setType.rawValue,
-            weight: weight,
-            reps: reps,
-            rpe: rpe,
-            is_pr: isPR,
-            completed_at: formatter.string(from: Date()),
-            notes: notes,
-            target_weight: targetWeight,
-            target_reps: targetReps,
-            target_rpe: targetRPE
-        )
-
-        let workoutSet: WorkoutSet = try await supabase.from("workout_sets")
-            .insert(payload)
-            .select()
-            .single()
-            .execute()
-            .value
-
-        return workoutSet
+        return formatter.string(from: date)
     }
 
     /// Updates an existing set's weight, reps, and RPE.
