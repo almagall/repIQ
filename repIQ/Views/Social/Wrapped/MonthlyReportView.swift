@@ -157,7 +157,7 @@ struct MonthlyReportView: View {
                 )
                 vitalCard(
                     label: "TOTAL VOLUME",
-                    value: formatVolume(p.current.totalVolume) + " lbs",
+                    value: formatVolume(p.current.totalVolume) + " " + WeightUnit.current.displayName,
                     delta: delta(p.current.totalVolume, p.prior?.totalVolume, format: .volume)
                 )
                 vitalCard(
@@ -286,7 +286,7 @@ struct MonthlyReportView: View {
             case .prHunter:
                 return "You hit \(p.current.totalPRs) PRs across \(p.current.totalSessions) sessions — roughly \(String(format: "%.1f", Double(p.current.totalPRs) / Double(max(p.current.totalSessions, 1)))) PRs per session. That high a strike rate is what triggered the PR Hunter archetype."
             case .volumeHammer:
-                return "You averaged \(formatVolume(avgVolume)) lbs per session. That's well past the 15,000-lb threshold for the Volume Hammer archetype — you came to put in real work."
+                return "You averaged \(formatVolume(avgVolume)) \(WeightUnit.current.displayName) per session. That's well past the \(WeightUnit.current == .kg ? "6,800-kg" : "15,000-lb") threshold for the Volume Hammer archetype — you came to put in real work."
             case .consistencyKing:
                 if p.current.longestStreak >= 14 {
                     return "Your longest streak this month was \(p.current.longestStreak) consecutive days. Showing up that consistently is what triggered the Consistency King archetype."
@@ -373,7 +373,7 @@ struct MonthlyReportView: View {
 
                 Spacer()
 
-                Text(formatVolume(lift.totalVolume) + " lbs")
+                Text(formatVolume(lift.totalVolume) + " " + WeightUnit.current.displayName)
                     .font(RQTypography.numbersSmall)
                     .foregroundColor(RQColors.textPrimary)
             }
@@ -543,7 +543,7 @@ struct MonthlyReportView: View {
         } else {
             prsPart = "\(prs) new PRs"
         }
-        return "\(sessions) workout\(sessions == 1 ? "" : "s") this month, \(prsPart), and \(formatVolume(p.current.totalVolume)) lbs of total volume."
+        return "\(sessions) workout\(sessions == 1 ? "" : "s") this month, \(prsPart), and \(formatVolume(p.current.totalVolume)) \(WeightUnit.current.displayName) of total volume."
     }
 
     // MARK: - Helpers
@@ -584,7 +584,7 @@ struct MonthlyReportView: View {
             if let reps = pr.repsAtWeight, reps > 0 {
                 return "\(valueStr) × \(reps)"
             }
-            return "\(valueStr) lbs"
+            return "\(valueStr) \(WeightUnit.current.displayName)"
         case "reps":
             return "\(Int(pr.value)) reps"
         default:

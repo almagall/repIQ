@@ -443,7 +443,7 @@ struct CreateGoalView: View {
                                         Image(systemName: "info.circle")
                                             .font(.system(size: 12))
                                             .foregroundColor(RQColors.accent)
-                                        Text("Current \(isEstimated1RM ? "est. 1RM" : "best"): \(formatValue(currentBest)) lbs")
+                                        Text("Current \(isEstimated1RM ? "est. 1RM" : "best"): \(formatValue(currentBest)) \(WeightUnit.current.displayName)")
                                             .font(RQTypography.caption)
                                             .foregroundColor(RQColors.accent)
                                     }
@@ -650,11 +650,11 @@ struct CreateGoalView: View {
 
     private var targetUnit: String {
         switch goalType {
-        case .weight: return "lbs"
+        case .weight: return WeightUnit.current.displayName
         case .reps: return "reps"
         case .consistency: return "sessions/week"
-        case .volume: return "lbs/week"
-        case .bodyweight: return "lbs"
+        case .volume: return "\(WeightUnit.current.displayName)/week"
+        case .bodyweight: return WeightUnit.current.displayName
         }
     }
 

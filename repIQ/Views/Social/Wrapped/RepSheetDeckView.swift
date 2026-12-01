@@ -130,7 +130,7 @@ struct RepSheetDeckView: View {
         case .cover:
             if let c = content.cover { CoverCard(card: c, index: idx, total: total, monthStart: wrapped.monthStart) }
         case .strengthGained:
-            if let c = content.strengthGained { StrengthGainedCard(card: c, index: idx, total: total) }
+            if let c = content.strengthGained { StrengthGainedCard(card: c, index: idx, total: total, unit: content.weightUnit ?? .lbs) }
         case .biggestMover:
             if let c = content.biggestMover { BiggestMoverCard(card: c, index: idx, total: total) }
         case .breakthrough:
@@ -142,7 +142,7 @@ struct RepSheetDeckView: View {
         case .consistency:
             if let c = content.consistency { ConsistencyCard(card: c, index: idx, total: total) }
         case .relativeStrength:
-            if let c = content.relativeStrength { RelativeStrengthCard(card: c, index: idx, total: total) }
+            if let c = content.relativeStrength { RelativeStrengthCard(card: c, index: idx, total: total, unit: content.weightUnit ?? .lbs) }
         case .muscleBalance:
             if let c = content.muscleBalance { MuscleBalanceCard(card: c, index: idx, total: total) }
         case .monthOverMonth:
@@ -487,12 +487,13 @@ private struct StrengthGainedCard: View {
     let card: RepSheetContent.StrengthGained
     let index: Int
     let total: Int
+    let unit: WeightUnit
     var body: some View {
         DeckCard(chip: "STRENGTH GAINED", index: index, total: total, icon: "chart.line.uptrend.xyaxis") {
             Text("+\(fmtWeight(card.totalGainLbs))")
                 .font(.system(size: 50, weight: .heavy, design: .monospaced))
                 .foregroundStyle(RQColors.accent)
-            Text("lbs of e1RM added")
+            Text("\(unit.displayName) of e1RM added")
                 .font(.system(size: 14, weight: .heavy, design: .monospaced))
                 .foregroundStyle(RQColors.textPrimary)
             Text("across your \(card.liftCount) main lifts")
@@ -500,7 +501,7 @@ private struct StrengthGainedCard: View {
                 .foregroundStyle(RQColors.textSecondary)
             VStack(spacing: 6) {
                 ForEach(card.topLifts.indices, id: \.self) { i in
-                    KeyValueRow(key: card.topLifts[i].exerciseName, value: "+\(fmtWeight(card.topLifts[i].deltaLbs)) lb")
+                    KeyValueRow(key: card.topLifts[i].exerciseName, value: "+\(fmtWeight(card.topLifts[i].deltaLbs)) \(unit.symbol)")
                 }
             }
         } footer: {
@@ -662,6 +663,7 @@ private struct RelativeStrengthCard: View {
     let card: RepSheetContent.RelativeStrength
     let index: Int
     let total: Int
+    let unit: WeightUnit
     var body: some View {
         DeckCard(chip: "RELATIVE STRENGTH", index: index, total: total, icon: "bolt.fill") {
             if let top = card.lifts.first {
@@ -672,7 +674,7 @@ private struct RelativeStrengthCard: View {
                     .font(.system(size: 14, weight: .heavy, design: .monospaced))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(RQColors.textPrimary)
-                Text("at \(fmtWeight(card.bodyweightLbs)) lb bodyweight")
+                Text("at \(fmtWeight(card.bodyweightLbs)) \(unit.symbol) bodyweight")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(RQColors.textSecondary)
                 VStack(spacing: 6) {

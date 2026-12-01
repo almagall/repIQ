@@ -170,8 +170,8 @@ struct MonthlyComparisonView: View {
                 )
                 vitalRow(
                     label: "Total Volume",
-                    primaryValue: formatVolume(primary.current.totalVolume) + " lbs",
-                    secondaryValue: formatVolume(secondary.current.totalVolume) + " lbs",
+                    primaryValue: formatVolume(primary.current.totalVolume) + " " + WeightUnit.current.displayName,
+                    secondaryValue: formatVolume(secondary.current.totalVolume) + " " + WeightUnit.current.displayName,
                     delta: deltaDouble(primary.current.totalVolume, secondary.current.totalVolume, kind: .volume)
                 )
                 vitalRow(
@@ -280,7 +280,7 @@ struct MonthlyComparisonView: View {
                                 .fontWeight(.semibold)
                                 .foregroundColor(RQColors.textPrimary)
                                 .lineLimit(1)
-                            Text(formatVolume(lift.totalVolume) + " lbs")
+                            Text(formatVolume(lift.totalVolume) + " " + WeightUnit.current.displayName)
                                 .font(RQTypography.caption)
                                 .foregroundColor(RQColors.textTertiary)
                         }

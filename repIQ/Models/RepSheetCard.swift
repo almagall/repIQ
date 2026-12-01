@@ -45,6 +45,10 @@ struct RepSheetContent: Codable, Sendable {
     var whenYouTrain: WhenYouTrain?
     var style: Style?
     var nextMonth: NextMonth?
+    /// The unit the deck's weights were generated in. A deck is a rendered
+    /// snapshot that a later unit switch doesn't rewrite, so it labels itself.
+    /// Absent on decks generated before kg support — those are pounds.
+    var weightUnit: WeightUnit?
 
     // MARK: - Card payloads
 

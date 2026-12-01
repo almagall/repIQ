@@ -63,9 +63,10 @@ enum WrappedArchetype: String, Codable, Sendable, CaseIterable {
         }
 
         // Volume Hammer — very high volume per session. 15k lbs/session is a
-        // genuine grinder; below that is normal training.
+        // genuine grinder; below that is normal training. Volume is in the
+        // user's unit, the threshold in pounds.
         if input.totalSessions > 0,
-           input.totalVolume / Double(input.totalSessions) > 15_000 {
+           WeightUnit.current.toPounds(input.totalVolume / Double(input.totalSessions)) > 15_000 {
             return .volumeHammer
         }
 

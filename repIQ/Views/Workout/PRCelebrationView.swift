@@ -59,7 +59,7 @@ struct PRCelebrationView: View {
                             Text("Est. 1RM")
                                 .font(RQTypography.caption)
                                 .foregroundColor(RQColors.textTertiary)
-                            Text("\(formatWeight(est1RM)) lbs")
+                            Text("\(formatWeight(est1RM)) \(WeightUnit.current.displayName)")
                                 .font(RQTypography.caption)
                                 .fontWeight(.semibold)
                                 .foregroundColor(RQColors.accent)

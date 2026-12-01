@@ -11,21 +11,12 @@ struct ProfileService: Sendable {
             .value
     }
 
-    func updateProfile(_ profile: Profile) async throws {
-        try await supabase.from("profiles")
-            .update([
-                "weight_unit": profile.safeWeightUnit.rawValue,
-                "rest_timer_default": "\(profile.safeRestTimer)"
-            ])
-            .eq("id", value: profile.id.uuidString)
-            .execute()
-    }
-
-    func updateWeightUnit(userId: UUID, unit: WeightUnit) async throws {
-        try await supabase.from("profiles")
-            .update(["weight_unit": unit.rawValue])
-            .eq("id", value: userId.uuidString)
-            .execute()
+    /// The only way `weight_unit` may change. Stored weights are in the
+    /// user's unit, so the column is never written directly: the server
+    /// converts every weight the user owns and flips the unit in one
+    /// transaction (`switch_weight_unit`, 20261130 migration).
+    func switchWeightUnit(to unit: WeightUnit) async throws {
+        try await supabase.rpc("switch_weight_unit", params: ["new_unit": unit.rawValue]).execute()
     }
 
     func updateRestTimer(userId: UUID, seconds: Int) async throws {

@@ -12,21 +12,21 @@ struct PlateCalculator {
         }
     }
 
-    static let standardPlatesLbs: [Double] = [45, 35, 25, 10, 5, 2.5]
-
     /// Calculates plates per side for a given total weight.
     /// Returns nil if weight is at or below bar weight.
     static func calculate(
         totalWeight: Double,
-        barWeight: Double = AppConstants.Defaults.barWeight
+        unit: WeightUnit = .current,
+        barWeight: Double? = nil
     ) -> PlateResult? {
+        let barWeight = barWeight ?? unit.barWeight
         guard totalWeight > barWeight else { return nil }
 
         let perSide = (totalWeight - barWeight) / 2.0
         var remaining = perSide
         var plates: [Double] = []
 
-        for plate in standardPlatesLbs {
+        for plate in unit.plates {
             while remaining >= plate - 0.01 { // small epsilon for floating point
                 plates.append(plate)
                 remaining -= plate

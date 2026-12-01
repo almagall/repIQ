@@ -70,7 +70,7 @@ struct TrainingMaxCard: View {
                             Text(trainingMax.map(format) ?? "—")
                                 .font(RQTypography.numbers)
                                 .foregroundColor(trainingMax == nil ? RQColors.textTertiary : RQColors.textPrimary)
-                            Text("lb")
+                            Text(WeightUnit.current.symbol)
                                 .font(RQTypography.caption)
                                 .foregroundColor(RQColors.textTertiary)
                         }
@@ -163,7 +163,7 @@ struct TrainingMaxCard: View {
                     .font(RQTypography.numbers)
                     .foregroundColor(RQColors.textPrimary)
                     .frame(maxWidth: 90)
-                Text("lb")
+                Text(WeightUnit.current.symbol)
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textTertiary)
             }

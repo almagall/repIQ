@@ -169,6 +169,22 @@ Critical to keep in your head when touching anything that writes data.
 
 ---
 
+## Weight units
+
+- **Stored weights are in the user's unit** (`profiles.weight_unit`, `lbs` | `kg`). Nothing in the app converts a weight it reads: the engine, PR checks, adherence and charts treat stored numbers as plain numbers.
+- **Switching converts the user's whole history server-side** in one transaction: `switch_weight_unit(new_unit)` (`supabase/migrations/20261130_switch_weight_unit.sql`) converts `workout_sets`, `progression_log`, `training_maxes`, weight/volume/e1RM `personal_records`, goals whose `unit` starts with the old unit (label included), and `monthly_wrapped` scalar columns. **Never write `weight_unit` directly** — that relabels every number without converting it. `ProfileService.switchWeightUnit` is the only writer.
+- **Conversion is exact and reversible** (2 dp; going to lb, values within 0.015 lb of a quarter pound snap onto it — `convert_weight_value`). lb → kg → lb returns identical rows (verified by fingerprinting every weight). Targets are *not* rounded in SQL — rounding to plates in both directions drifted (25 lb → 12.5 kg → 30 lb). Instead `perSetTarget` snaps a loaded target to the nearest increment (`ProgressionTarget.onIncrement`), so a converted 70.31 kg is prescribed as 70.
+- **`WeightUnit.current`** (UserDefaults, set from the profile at launch and on switch) supplies only unit-dependent *constants* and labels: `increment(for:)` (5 lb / 2.5 kg), `barWeight` (45 / 20), `plates` (kg: 25/20/15/10/5/2.5/1.25, IWF colours in `PlateBreakdownView`), logger `fineStep`/`coarseStep`, `symbol`/`displayName`. 5/3/1 cycle bumps are one or two barbell increments, so +5/+10 lb become +2.5/+5 kg automatically.
+- **The switch is refused while a workout is open or `SyncOutbox` has pending work** — both hold old-unit numbers that would land after the conversion.
+- Cached `WorkoutDayContext`s carry their unit and are discarded on read after a switch. Rep Sheet decks are rendered snapshots and label themselves (`RepSheetContent.weightUnit`, absent = lbs).
+- Things defined in pounds convert explicitly: strength-standard ratios are unit-free (bodyweight in the user's unit via `fromKilograms`), the Volume Hammer threshold uses `toPounds`. Body weight stays in kg (`profiles.body_weight_kg`).
+- The ledger's BEAT/MATCH/MISS treats weights within half a fine step as the same load, so the first session after a switch doesn't read 70 kg vs 70.31 kg as a miss.
+- Not yet unit-aware: onboarding (body weight input and goal presets are lb; new users start in lb and can switch).
+
+## Database migrations
+
+**The live project has no migration history** — every file under `supabase/migrations/` was applied by hand in the SQL editor. **Never run `supabase db push`**: it would re-run all of them against production. Apply a new migration on its own with `supabase db query --remote -f supabase/migrations/<file>.sql` (CLI linked with `supabase link --project-ref yuwtotiahdmnjplrumdu`, signed in with the GitHub-based Supabase account), and check the live schema read-only first (`supabase db query --remote --read-only "..."`). New functions are granted to `anon` by default in Supabase; revoke it explicitly.
+
 ## Progression engine — the heart of the app
 
 `repIQ/Services/ProgressionService.swift::calculateTarget(...)` decides what to prescribe next session. Read this whole file before changing anything in it. `calculateTarget` dispatches by training mode to `hypertrophyTarget` / `strengthTarget` / `straightStrengthTarget` (strength picks by `setScheme`; bodyweight → `calculateBodyweightTarget`). **All paths are double progression**; they differ in what drives the weight bump. e1RM is intentionally *not* a decision input for hypertrophy — the Epley/Brzycki estimate is unreliable in the 10–15 rep band, so hypertrophy follows actual reps against the range instead. (This replaced the old unified e1RM-trend + confidence-gate model, which stalled weight whenever the *median* rep count sat below the cap and never credited beating the prescription.)

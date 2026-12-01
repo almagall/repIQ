@@ -111,18 +111,20 @@ final class DashboardViewModel {
 
     // MARK: - Offline cache
 
-    /// Day ids warmed during this run of the app; one refresh per launch is
-    /// plenty, and the dashboard reloads often.
-    private static var warmedDayIds: Set<UUID> = []
+    /// Days warmed during this run of the app; one refresh per launch is
+    /// plenty, and the dashboard reloads often. Keyed with the unit so a
+    /// unit switch re-warms (the old copies are discarded on read).
+    private static var warmedDayIds: Set<String> = []
 
     /// Saves what each day of the current program needs to start offline, so
     /// the first workout in a dead zone isn't a blank one. The current
     /// program is the template trained last, else the first one.
     private func warmOfflineCache(userId: UUID) {
         let current = templates.first { $0.id == recentSession?.templateId } ?? templates.first
-        let days = (current?.workoutDays ?? []).filter { !Self.warmedDayIds.contains($0.id) }
+        let key = { (day: WorkoutDay) in "\(WeightUnit.current.rawValue)-\(day.id)" }
+        let days = (current?.workoutDays ?? []).filter { !Self.warmedDayIds.contains(key($0)) }
         guard !days.isEmpty else { return }
-        Self.warmedDayIds.formUnion(days.map(\.id))
+        Self.warmedDayIds.formUnion(days.map(key))
         Task {
             for day in days {
                 try? await WorkoutDayContextLoader().refresh(userId: userId, day: day)

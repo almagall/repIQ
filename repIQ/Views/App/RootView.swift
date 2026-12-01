@@ -57,8 +57,14 @@ final class AppState {
 
     private func checkOnboarding() async {
         guard let userId = try? await supabase.auth.session.user.id else { return }
-        let completed = (try? await ProfileService().hasCompletedOnboarding(userId: userId)) ?? true
-        needsOnboarding = !completed
+        guard let profile = try? await ProfileService().fetchProfile(userId: userId) else {
+            needsOnboarding = false
+            return
+        }
+        // Before any screen formats a weight. On an offline launch this fetch
+        // fails and the last stored unit stands.
+        WeightUnit.current = profile.safeWeightUnit
+        needsOnboarding = !profile.safeHasCompletedOnboarding
     }
 
     func completeOnboarding() {
