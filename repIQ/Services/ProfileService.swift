@@ -15,6 +15,14 @@ struct ProfileService: Sendable {
     /// user's unit, so the column is never written directly: the server
     /// converts every weight the user owns and flips the unit in one
     /// transaction (`switch_weight_unit`, 20261130 migration).
+    func updateEquipmentSettings(userId: UUID, settings: EquipmentSettings) async throws {
+        struct Payload: Encodable { let equipment_settings: EquipmentSettings }
+        try await supabase.from("profiles")
+            .update(Payload(equipment_settings: settings))
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
     func switchWeightUnit(to unit: WeightUnit) async throws {
         try await supabase.rpc("switch_weight_unit", params: ["new_unit": unit.rawValue]).execute()
     }

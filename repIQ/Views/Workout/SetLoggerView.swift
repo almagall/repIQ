@@ -41,11 +41,11 @@ struct SetLoggerView: View {
     // Stored weights are in the user's unit, so this is only the label.
     private var weightUnit: String { WeightUnit.current.symbol }
 
-    private var fineIncrement: Double { WeightUnit.current.fineStep }
+    // One and two loadable jumps for this equipment at the user's gym, so
+    // every tap lands on a weight they can actually put together.
+    private var fineIncrement: Double { WeightUnit.current.stepperSteps(for: exercise?.equipment ?? "").fine }
 
-    private var coarseIncrement: Double {
-        max(ProgressionService.weightIncrement(for: exercise?.equipment ?? ""), WeightUnit.current.coarseStep)
-    }
+    private var coarseIncrement: Double { WeightUnit.current.stepperSteps(for: exercise?.equipment ?? "").coarse }
 
     var body: some View {
         guard let exercise else { return AnyView(EmptyView()) }

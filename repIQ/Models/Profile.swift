@@ -34,40 +34,52 @@ enum WeightUnit: String, Codable, CaseIterable, Sendable {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: storageKey) }
     }
 
-    // MARK: - Unit-dependent constants
+    // MARK: - Unit- and gym-dependent constants
 
-    /// Smallest prescribed jump for the equipment: one pair of the smallest
-    /// common plates, or the next dumbbell/stack step.
+    /// What the user's gym has in this unit (`EquipmentSettings`).
+    private var equipment: EquipmentSettings.PerUnit { EquipmentSettings.current[self] }
+
+    /// Smallest prescribed jump for the equipment: a pair of the smallest
+    /// plate the gym has for a barbell, the rack's step for dumbbells, the
+    /// usual stack step for cables and machines.
     func increment(for equipment: String) -> Double {
-        switch (equipment, self) {
-        case ("bodyweight", _): return 0
-        case ("dumbbell", .lbs): return AppConstants.WeightIncrements.dumbbellLbs
-        case ("dumbbell", .kg): return AppConstants.WeightIncrements.dumbbellKg
-        case ("cable", .lbs), ("machine", .lbs): return AppConstants.WeightIncrements.cableLbs
-        case ("cable", .kg), ("machine", .kg): return AppConstants.WeightIncrements.cableKg
-        case (_, .lbs): return AppConstants.WeightIncrements.barbellLbs
-        case (_, .kg): return AppConstants.WeightIncrements.barbellKg
+        loadGrid(for: equipment).step
+    }
+
+    /// The weights this equipment can actually be set to. Barbell weights
+    /// count from the bar, everything else from zero.
+    func loadGrid(for equipment: String) -> LoadGrid {
+        switch equipment {
+        case "bodyweight":
+            return LoadGrid(base: 0, step: 0)
+        case "dumbbell":
+            return LoadGrid(base: 0, step: self.equipment.dumbbellStep)
+        case "barbell", "smith_machine":
+            let smallest = self.equipment.plates.min() ?? (self == .lbs ? 2.5 : 1.25)
+            return LoadGrid(base: barWeight, step: smallest * 2)
+        default:
+            // Cables, machines and anything else: the usual stack step.
+            let step = self == .lbs ? AppConstants.WeightIncrements.cableLbs : AppConstants.WeightIncrements.cableKg
+            return LoadGrid(base: 0, step: step)
         }
     }
 
-    var barWeight: Double {
-        switch self {
-        case .lbs: return AppConstants.Defaults.barWeight
-        case .kg: return AppConstants.Defaults.barWeightKg
-        }
-    }
+    var barWeight: Double { equipment.barWeight }
 
-    /// Standard plates, heaviest first.
-    var plates: [Double] {
-        switch self {
-        case .lbs: return [45, 35, 25, 10, 5, 2.5]
-        case .kg: return [25, 20, 15, 10, 5, 2.5, 1.25]
-        }
-    }
+    /// The plates the gym has, heaviest first.
+    var plates: [Double] { equipment.plates.sorted(by: >) }
 
-    /// The logger's fine and coarse weight steppers.
+    /// Smallest meaningful difference in this unit — for "same load"
+    /// tolerances and feedback copy, not for prescribing.
     var fineStep: Double { self == .lbs ? 2.5 : 1.25 }
-    var coarseStep: Double { self == .lbs ? 5 : 2.5 }
+
+    /// The logger's −/+ steppers: one and two loadable jumps, so every tap
+    /// lands on a weight the user can actually put together.
+    func stepperSteps(for equipment: String) -> (fine: Double, coarse: Double) {
+        let step = increment(for: equipment)
+        let fine = step > 0 ? step : fineStep
+        return (fine, fine * 2)
+    }
 
     /// Converts a value in this unit to pounds — for the few things defined
     /// in pounds (strength-standard tables, "you lifted a grand piano").
@@ -100,6 +112,8 @@ struct Profile: Codable, Identifiable, Sendable {
     var bodyWeightKg: Double?
     /// Injury tags ('knee', 'lower_back', 'shoulder', 'wrist', 'hip', 'neck').
     var injuries: [String]?
+    /// The user's gym. Nil until they edit it (defaults apply).
+    var equipmentSettings: EquipmentSettings?
     var createdAt: Date
     var updatedAt: Date
 
@@ -113,6 +127,7 @@ struct Profile: Codable, Identifiable, Sendable {
         case birthDate = "birth_date"
         case heightCm = "height_cm"
         case bodyWeightKg = "body_weight_kg"
+        case equipmentSettings = "equipment_settings"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }

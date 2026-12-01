@@ -115,7 +115,7 @@ struct ProgressionService: Sendable {
             let r = min(max(reps, 1), top)
             return ProgressionTarget(
                 exerciseId: exerciseId, trainingMode: mode,
-                targetWeight: roundToIncrement(weight, increment),
+                targetWeight: loadableDown(weight, equipment: equipment),
                 targetRepsLow: r, targetRepsHigh: r,
                 targetRPE: targetRPE, decision: decision, reasoning: reasoning,
                 previousWeight: workingWeight, previousReps: medReps, previousRPE: avgRPE,
@@ -244,7 +244,7 @@ struct ProgressionService: Sendable {
             let r = min(max(reps, 1), top)
             return ProgressionTarget(
                 exerciseId: exerciseId, trainingMode: mode,
-                targetWeight: roundToIncrement(weight, increment),
+                targetWeight: loadableDown(weight, equipment: equipment),
                 targetRepsLow: r, targetRepsHigh: r,
                 targetRPE: targetRPE, decision: decision, reasoning: reasoning,
                 previousWeight: medWeight, previousReps: medReps, previousRPE: avgRPE,
@@ -282,7 +282,8 @@ struct ProgressionService: Sendable {
         func bumpedWeight() -> Double {
             increaseWeightTarget(
                 e1rmDerived: currentE1RM * percentageOfE1RM(forReps: bottom),
-                anchorWeight: topSetWeight, increment: increment, rpeBonusIncrements: 0
+                anchorWeight: topSetWeight, increment: increment, rpeBonusIncrements: 0,
+                equipment: equipment
             )
         }
 
@@ -352,7 +353,7 @@ struct ProgressionService: Sendable {
             let r = min(max(reps, 1), top)
             return ProgressionTarget(
                 exerciseId: exerciseId, trainingMode: mode,
-                targetWeight: roundToIncrement(weight, increment),
+                targetWeight: loadableDown(weight, equipment: equipment),
                 targetRepsLow: r, targetRepsHigh: r,
                 targetRPE: targetRPE, decision: decision, reasoning: reasoning,
                 previousWeight: workingWeight, previousReps: medReps, previousRPE: avgRPE,
@@ -1059,9 +1060,16 @@ struct ProgressionService: Sendable {
         WeightUnit.current.increment(for: equipment)
     }
 
-    private func roundToIncrement(_ weight: Double, _ increment: Double) -> Double {
-        guard increment > 0 else { return weight }
-        return (weight / increment).rounded(.down) * increment
+    /// The heaviest weight at or below `weight` the user can actually load
+    /// on this equipment (`WeightUnit.loadGrid` — counts from the bar).
+    private func loadableDown(_ weight: Double, equipment: String) -> Double {
+        WeightUnit.current.loadGrid(for: equipment).down(weight)
+    }
+
+    /// For amounts (a jump size), not weights on a bar: whole increments.
+    private func wholeIncrements(_ amount: Double, _ increment: Double) -> Double {
+        guard increment > 0 else { return amount }
+        return (amount / increment).rounded(.down) * increment
     }
 
     /// Computes a weight increase with a floor, an RPE bonus, and a clamp:
@@ -1075,16 +1083,19 @@ struct ProgressionService: Sendable {
         e1rmDerived: Double,
         anchorWeight: Double,
         increment: Double,
-        rpeBonusIncrements: Int
+        rpeBonusIncrements: Int,
+        equipment: String
     ) -> Double {
         guard increment > 0, anchorWeight > 0 else {
-            return roundToIncrement(e1rmDerived, increment)
+            return loadableDown(e1rmDerived, equipment: equipment)
         }
-        let base = roundToIncrement(e1rmDerived, increment)
+        let base = loadableDown(e1rmDerived, equipment: equipment)
         let withBonus = base + Double(rpeBonusIncrements) * increment
         let floor = anchorWeight + increment
-        let maxIncrease = max(2 * increment, roundToIncrement(anchorWeight * 0.05, increment))
+        let maxIncrease = max(2 * increment, wholeIncrements(anchorWeight * 0.05, increment))
         let ceiling = anchorWeight + maxIncrease
-        return min(max(withBonus, floor), ceiling)
+        // The anchor is what was logged, which may be off the grid (a set
+        // loaded before the plates changed); land the result back on it.
+        return WeightUnit.current.loadGrid(for: equipment).nearest(min(max(withBonus, floor), ceiling))
     }
 }

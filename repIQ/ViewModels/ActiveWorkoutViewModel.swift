@@ -316,12 +316,10 @@ final class ActiveWorkoutViewModel {
             return (prev?.weight ?? 0, prev?.reps ?? 0, rpe)
         }
 
-        let increment = ProgressionService.weightIncrement(for: equipment)
-        // Engine targets are already on a plate step. One carried through a
-        // unit switch is converted exactly (155 lb -> 70.31 kg) so switching
-        // back is lossless; it becomes a loadable weight here, at the nearest
-        // step, rather than being prescribed as 70.31.
-        let target = loadedTarget.onIncrement(increment)
+        // Snap to a weight the gym can load. Engine targets usually already
+        // are, but not one converted by a unit switch (155 lb -> 70.31 kg) or
+        // written before the user changed their plates or bar.
+        let target = loadedTarget.onLoadGrid(WeightUnit.current.loadGrid(for: equipment))
 
         // Apply mesocycle RPE offset
         let mesocycleOffset = target.mesocycleRPEOffset
@@ -369,7 +367,7 @@ final class ActiveWorkoutViewModel {
 
             let progress = Double(setPosition) / Double(lastIndex)
             let weightPct = startPct + progress * (1.0 - startPct)
-            let setWeight = roundToIncrement(topWeight * weightPct, increment)
+            let setWeight = WeightUnit.current.loadGrid(for: equipment).down(topWeight * weightPct)
 
             // RPE ramps from 6 to (target RPE + mesocycle offset), snapped to 0.5
             let topRPE = min(target.targetRPE + mesocycleOffset, 9.5)
@@ -397,10 +395,7 @@ final class ActiveWorkoutViewModel {
         }
     }
 
-    private static func roundToIncrement(_ weight: Double, _ increment: Double) -> Double {
-        guard increment > 0 else { return weight }
-        return (weight / increment).rounded(.down) * increment
-    }
+
 
     // MARK: - Exercise Navigation
 
@@ -827,8 +822,7 @@ final class ActiveWorkoutViewModel {
                             WaveProgression.trainingMax(fromOneRepMax: $0.oneRepMax, equipment: equipmentType)
                         }
                     guard let tm else { return nil }
-                    let increment = ProgressionService.weightIncrement(for: equipmentType)
-                    return (WaveProgression.round(tm * 0.5, to: increment), min(10, dayExercise.effectiveRepMax))
+                    return (WaveProgression.round(tm * 0.5, equipment: equipmentType), min(10, dayExercise.effectiveRepMax))
                 }()
                 for i in 1...dayExercise.targetSets {
                     if let bbbSeed {
@@ -935,10 +929,7 @@ final class ActiveWorkoutViewModel {
             guard exercises[i].progressionRule == .autoregulated,
                   let target = exercises[i].progressionTarget else { continue }
             let deloadWeight = (target.targetWeight * 0.9).rounded()
-            let increment = ProgressionService.weightIncrement(for: exercises[i].equipment)
-            let roundedWeight = increment > 0
-                ? (deloadWeight / increment).rounded(.down) * increment
-                : deloadWeight
+            let roundedWeight = WeightUnit.current.loadGrid(for: exercises[i].equipment).down(deloadWeight)
 
             exercises[i].progressionTarget = ProgressionTarget(
                 exerciseId: target.exerciseId,
@@ -1500,10 +1491,8 @@ final class ActiveWorkoutViewModel {
             ?? exercise.progressionTarget?.targetWeight ?? 0
         guard workingWeight > 0 else { return }
 
-        let increment = ProgressionService.weightIncrement(for: exercise.equipment)
-
-        let warmup1Weight = Self.roundToIncrement(workingWeight * 0.50, increment)
-        let warmup2Weight = Self.roundToIncrement(workingWeight * 0.75, increment)
+        let warmup1Weight = WeightUnit.current.loadGrid(for: exercise.equipment).down(workingWeight * 0.50)
+        let warmup2Weight = WeightUnit.current.loadGrid(for: exercise.equipment).down(workingWeight * 0.75)
 
         let warmup1 = SetEntry(setNumber: 1, setType: .warmup, weight: warmup1Weight, reps: 10)
         let warmup2 = SetEntry(setNumber: 2, setType: .warmup, weight: warmup2Weight, reps: 5)
@@ -1546,10 +1535,9 @@ final class ActiveWorkoutViewModel {
         let workingWeight = exercise.sets.first(where: { $0.setType == .working })?.weight
             ?? exercise.progressionTarget?.targetWeight ?? 0
         guard workingWeight > 0 else { return nil }
-        let increment = ProgressionService.weightIncrement(for: exercise.equipment)
         return (
-            warmup1: Self.roundToIncrement(workingWeight * 0.50, increment),
-            warmup2: Self.roundToIncrement(workingWeight * 0.75, increment)
+            warmup1: WeightUnit.current.loadGrid(for: exercise.equipment).down(workingWeight * 0.50),
+            warmup2: WeightUnit.current.loadGrid(for: exercise.equipment).down(workingWeight * 0.75)
         )
     }
 

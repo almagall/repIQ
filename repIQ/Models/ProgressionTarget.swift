@@ -103,10 +103,9 @@ struct ProgressionTarget: Codable, Sendable {
         return "\(lo)-\(hi)"
     }
 
-    /// This target with its weight on the nearest multiple of `increment`.
-    func onIncrement(_ increment: Double) -> ProgressionTarget {
-        guard increment > 0 else { return self }
-        let snapped = (targetWeight / increment).rounded() * increment
+    /// This target with its weight on the nearest loadable weight.
+    func onLoadGrid(_ grid: LoadGrid) -> ProgressionTarget {
+        let snapped = grid.nearest(targetWeight)
         guard abs(snapped - targetWeight) > 0.0001 else { return self }
         return ProgressionTarget(
             exerciseId: exerciseId, trainingMode: trainingMode, targetWeight: snapped,

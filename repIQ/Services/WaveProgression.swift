@@ -43,10 +43,9 @@ enum WaveProgression {
 
     static func prescribe(trainingMax: Double, waveIndex: Int, equipment: String) -> [SetPrescription] {
         let w = wave(at: waveIndex)
-        let increment = ProgressionService.weightIncrement(for: equipment)
         return w.steps.enumerated().map { i, step in
             SetPrescription(
-                weight: round(trainingMax * step.percent, to: increment),
+                weight: round(trainingMax * step.percent, equipment: equipment),
                 reps: step.reps,
                 percent: step.percent,
                 isAMRAP: !w.isDeload && i == w.steps.count - 1
@@ -56,27 +55,27 @@ enum WaveProgression {
 
     /// The book's warm-up ramp. Guidance only — warm-ups are never prefilled.
     static func warmups(trainingMax: Double, equipment: String) -> [SetPrescription] {
-        let increment = ProgressionService.weightIncrement(for: equipment)
         return [(0.40, 5), (0.50, 5), (0.60, 3)].map { pct, reps in
-            SetPrescription(weight: round(trainingMax * pct, to: increment), reps: reps, percent: pct, isAMRAP: false)
+            SetPrescription(weight: round(trainingMax * pct, equipment: equipment), reps: reps, percent: pct, isAMRAP: false)
         }
     }
 
-    /// TM = 90% of a true or estimated 1RM, on the equipment's increment.
+    /// TM = 90% of a true or estimated 1RM, on a loadable weight.
     static func trainingMax(fromOneRepMax oneRM: Double, equipment: String) -> Double {
-        round(oneRM * 0.90, to: ProgressionService.weightIncrement(for: equipment))
+        round(oneRM * 0.90, equipment: equipment)
     }
 
     /// The book bumps squat and deadlift by 10 lb (5 kg) per cycle and press
-    /// and bench by 5 lb (2.5 kg) — one or two barbell increments in either
-    /// unit. The library files the deadlift under `back`, so lower-body is
-    /// muscle group *or* name.
+    /// and bench by 5 lb (2.5 kg). Fixed book values, not the gym's plate
+    /// step: the TM is never loaded, only its percentages are, and those are
+    /// rounded to what the gym has. The library files the deadlift under
+    /// `back`, so lower-body is muscle group *or* name.
     static func cycleBump(exerciseName: String, muscleGroup: String, equipment: String) -> Double {
-        let increment = ProgressionService.weightIncrement(for: equipment)
+        let upperBump: Double = WeightUnit.current == .lbs ? 5 : 2.5
         let lowerBody: Set<String> = ["quads", "hamstrings", "glutes", "legs"]
         let isLower = lowerBody.contains(muscleGroup.lowercased())
             || exerciseName.lowercased().contains("deadlift")
-        return isLower ? increment * 2 : increment
+        return isLower ? upperBump * 2 : upperBump
     }
 
     // MARK: - Cycle-end verdict
@@ -134,7 +133,7 @@ enum WaveProgression {
     ) -> Verdict {
         let increment = ProgressionService.weightIncrement(for: equipment)
         if amrapSets.contains(where: \.missed) {
-            let reset = round(tm * 0.90, to: increment)
+            let reset = round(tm * 0.90, equipment: equipment)
             return .reset(to: min(reset, tm - increment))
         }
         guard let best = amrapSets.map(\.estimated1RM).max(), best > 0 else {
@@ -144,7 +143,7 @@ enum WaveProgression {
             return .hold(at: tm)
         }
         if best > tm / 0.85 {
-            let recalibrated = round(best * 0.90, to: increment)
+            let recalibrated = round(best * 0.90, equipment: equipment)
             if recalibrated > tm + bump {
                 return .recalibrate(to: recalibrated)
             }
@@ -188,7 +187,7 @@ enum WaveProgression {
             }
         } else {
             decision = .wave
-            let stepText = next.steps.map { "\(format(round(nextTrainingMax * $0.percent, to: ProgressionService.weightIncrement(for: equipment)))) × \($0.reps)" }
+            let stepText = next.steps.map { "\(format(round(nextTrainingMax * $0.percent, equipment: equipment))) × \($0.reps)" }
             let last = next.isDeload ? stepText.last! : stepText.last! + "+"
             reasoning = "\(next.name) week next: " + (stepText.dropLast() + [last]).joined(separator: ", ") + ". Training max stays at \(format(trainingMax)) until the cycle ends."
         }
@@ -215,9 +214,8 @@ enum WaveProgression {
     /// Nearest increment, the way 5/3/1 tables are written (the engine rounds
     /// down; a 202.5 TM reading as 200 vs 205 is a coin flip, and nearest keeps
     /// the printed percentages closest to the truth).
-    static func round(_ weight: Double, to increment: Double) -> Double {
-        guard increment > 0 else { return weight }
-        return (weight / increment).rounded() * increment
+    static func round(_ weight: Double, equipment: String) -> Double {
+        WeightUnit.current.loadGrid(for: equipment).nearest(weight)
     }
 
     static func format(_ weight: Double) -> String {
