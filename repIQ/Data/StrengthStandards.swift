@@ -107,8 +107,9 @@ enum StrengthStandards {
 
     /// Returns the user's tier for a given lift, or nil when the exercise
     /// doesn't map to a covered category or bodyweight is unknown.
-    /// `bodyweightLbs` is the user's bodyweight in pounds; pass the
-    /// profile's `bodyWeightKg * 2.20462` if your unit is kg.
+    /// Only the e1RM ÷ bodyweight ratio is used, so both just need to be in
+    /// the same unit — `bodyweightLbs` is named for history; pass bodyweight
+    /// in the user's unit (`WeightUnit.current.fromKilograms`).
     static func classify(
         exerciseName: String,
         e1RM: Double,

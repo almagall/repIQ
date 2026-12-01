@@ -474,7 +474,7 @@ struct WorkoutSummaryView: View {
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
 
-                    Text("\(formatWeight(progression.targetWeight)) lbs for \(progression.targetReps) \(progression.targetReps == "1" ? "rep" : "reps")")
+                    Text("\(formatWeight(progression.targetWeight)) \(WeightUnit.current.displayName) for \(progression.targetReps) \(progression.targetReps == "1" ? "rep" : "reps")")
                         .font(RQTypography.numbersSmall)
                         .foregroundColor(RQColors.textPrimary)
                 }
@@ -509,13 +509,13 @@ struct WorkoutSummaryView: View {
     private func formatPRValue(_ value: Double, type: RecordType) -> String {
         switch type {
         case .weight:
-            return "\(formatWeight(value)) lbs"
+            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
         case .reps:
             return "\(Int(value)) reps"
         case .volume:
             return formatVolume(value)
         case .estimated1rm:
-            return "\(formatWeight(value)) lbs"
+            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
         }
     }
 

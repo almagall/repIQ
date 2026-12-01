@@ -16,6 +16,11 @@ struct WorkoutDayContext: Codable {
     /// maxes) failed — e.g. signal dropped mid-load. Such a context is still
     /// used for this session, but never cached over a complete one.
     var isComplete = true
+    /// Weights in a cached context are in the unit they were fetched in. A
+    /// unit switch converts the server copy, not this one, so a context from
+    /// before a switch is discarded rather than prescribing 100 "kg" that
+    /// were pounds.
+    var weightUnit: WeightUnit? = .current
 
     static let empty = WorkoutDayContext()
 }
@@ -145,7 +150,9 @@ enum OfflineCache {
     }
 
     static func loadDayContext(userId: UUID, dayId: UUID) -> WorkoutDayContext? {
-        read(WorkoutDayContext.self, from: url("day-\(dayId.uuidString).json", userId: userId))
+        guard let context = read(WorkoutDayContext.self, from: url("day-\(dayId.uuidString).json", userId: userId)),
+              (context.weightUnit ?? .lbs) == .current else { return nil }
+        return context
     }
 
     private static func url(_ name: String, userId: UUID) -> URL {

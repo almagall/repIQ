@@ -306,7 +306,7 @@ final class ActiveWorkoutViewModel {
         equipment: String = ""
     ) -> (weight: Double, reps: Int, rpe: Double) {
         // No progression target: use previous data or zeros
-        guard let target else {
+        guard let loadedTarget = target else {
             let rpe = expectedRPE(
                 baseRPE: trainingMode.targetRPE,
                 trainingMode: trainingMode,
@@ -317,6 +317,11 @@ final class ActiveWorkoutViewModel {
         }
 
         let increment = ProgressionService.weightIncrement(for: equipment)
+        // Engine targets are already on a plate step. One carried through a
+        // unit switch is converted exactly (155 lb -> 70.31 kg) so switching
+        // back is lossless; it becomes a loadable weight here, at the nearest
+        // step, rather than being prescribed as 70.31.
+        let target = loadedTarget.onIncrement(increment)
 
         // Apply mesocycle RPE offset
         let mesocycleOffset = target.mesocycleRPEOffset
@@ -513,7 +518,7 @@ final class ActiveWorkoutViewModel {
                 goalRPE: nil,
                 previousSet: nil,
                 weightStep: 5,
-                weightUnit: "lb",
+                weightUnit: WeightUnit.current.symbol,
                 currentExerciseIndex: currentExerciseIndex,
                 currentSetIndex: 0,
                 setKind: .other
@@ -579,7 +584,7 @@ final class ActiveWorkoutViewModel {
             goalRPE: upcomingSet?.targetRPE,
             previousSet: previous,
             weightStep: weightStep > 0 ? weightStep : 5,
-            weightUnit: "lb",
+            weightUnit: WeightUnit.current.symbol,
             currentExerciseIndex: currentExerciseIndex,
             currentSetIndex: upcoming ?? 0,
             setKind: kind
@@ -1341,10 +1346,10 @@ final class ActiveWorkoutViewModel {
                 prCelebration = PRCelebration(
                     exerciseName: exerciseName,
                     prType: .weight,
-                    newValue: "\(formatWeightForPR(completedSet.weight)) lbs × \(completedSet.reps)",
-                    previousValue: heaviest.map { "\(formatWeightForPR($0.weight)) lbs × \($0.reps)" } ?? "None",
+                    newValue: "\(formatWeightForPR(completedSet.weight)) \(WeightUnit.current.displayName) × \(completedSet.reps)",
+                    previousValue: heaviest.map { "\(formatWeightForPR($0.weight)) \(WeightUnit.current.displayName) × \($0.reps)" } ?? "None",
                     previousDate: heaviest?.achievedAt,
-                    delta: heaviest.map { _ in "+\(formatWeightForPR(weightDelta)) lbs" },
+                    delta: heaviest.map { _ in "+\(formatWeightForPR(weightDelta)) \(WeightUnit.current.displayName)" },
                     percentImprovement: heaviest.map { (weightDelta / $0.weight) * 100 },
                     estimated1RM: est1RM
                 )
@@ -1367,8 +1372,8 @@ final class ActiveWorkoutViewModel {
                 prCelebration = PRCelebration(
                     exerciseName: exerciseName,
                     prType: .reps,
-                    newValue: "\(formatWeightForPR(completedSet.weight)) lbs × \(completedSet.reps)",
-                    previousValue: "\(formatWeightForPR(previous.weight)) lbs × \(previous.reps)",
+                    newValue: "\(formatWeightForPR(completedSet.weight)) \(WeightUnit.current.displayName) × \(completedSet.reps)",
+                    previousValue: "\(formatWeightForPR(previous.weight)) \(WeightUnit.current.displayName) × \(previous.reps)",
                     previousDate: previous.achievedAt,
                     delta: "+\(repDelta) reps",
                     percentImprovement: (Double(repDelta) / Double(previous.reps)) * 100,

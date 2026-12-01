@@ -686,9 +686,9 @@ struct ActiveWorkoutView: View {
     private var formattedVolume: String {
         let volume = viewModel.totalVolume
         if volume >= 1000 {
-            return String(format: "%.0fk lbs", volume / 1000)
+            return String(format: "%.0fk %@", volume / 1000, WeightUnit.current.displayName)
         }
-        return String(format: "%.0f lbs", volume)
+        return String(format: "%.0f %@", volume, WeightUnit.current.displayName)
     }
 
     private var summaryBinding: Binding<WorkoutSummaryData?> {

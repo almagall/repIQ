@@ -289,6 +289,7 @@ struct DigestService: Sendable {
         // ===== Rep Sheet deck content (persisted to `monthly_wrapped.data`) =====
         struct IDRow: Decodable { let id: UUID }
         var content = RepSheetContent(order: [])
+        content.weightUnit = WeightUnit.current
         content.cover = .init(totalSessions: sessions.count, totalPRs: prs.count, totalVolume: totalVolume)
 
         // Sessions each exercise appeared in, this month.
@@ -423,13 +424,14 @@ struct DigestService: Sendable {
 
         // Relative strength (needs a logged bodyweight).
         if let kg = try? await fetchBodyWeightKg(userId: userId), kg > 0 {
-            let bwLbs = kg * 2.20462
+            // Same unit as the e1RMs, so the ratio is unit-free.
+            let bodyweight = WeightUnit.current.fromKilograms(kg)
             let lifts = bestE1RMByExercise.sorted { $0.value > $1.value }.prefix(4).compactMap { pair -> RepSheetContent.LiftRatio? in
                 guard let n = exerciseLookup[pair.key]?.name else { return nil }
-                return RepSheetContent.LiftRatio(exerciseName: n, ratio: pair.value / bwLbs)
+                return RepSheetContent.LiftRatio(exerciseName: n, ratio: pair.value / bodyweight)
             }
             if !lifts.isEmpty {
-                content.relativeStrength = .init(bodyweightLbs: bwLbs, lifts: Array(lifts))
+                content.relativeStrength = .init(bodyweightLbs: bodyweight, lifts: Array(lifts))
             }
         }
 

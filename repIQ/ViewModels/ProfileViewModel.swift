@@ -15,19 +15,40 @@ final class ProfileViewModel {
         do {
             guard let userId = try? await supabase.auth.session.user.id else { return }
             profile = try await profileService.fetchProfile(userId: userId)
+            if let unit = profile?.weightUnit { WeightUnit.current = unit }
         } catch {
             errorMessage = "Failed to load profile."
         }
         isLoading = false
     }
 
-    func updateWeightUnit(_ unit: WeightUnit) async {
-        guard let profile else { return }
+    var isSwitchingUnit = false
+    var unitSwitchError: String?
+
+    /// Converts the user's whole history to `unit`. Refused while a workout
+    /// is open or anything is waiting to upload: both hold weights in the old
+    /// unit that would land after the conversion and never be converted.
+    func switchWeightUnit(to unit: WeightUnit, workoutInProgress: Bool) async {
+        guard let profile, profile.safeWeightUnit != unit else { return }
+        unitSwitchError = nil
+        if workoutInProgress {
+            unitSwitchError = "Finish or discard your current workout before changing units."
+            return
+        }
+        isSwitchingUnit = true
+        defer { isSwitchingUnit = false }
+
+        await SyncOutbox.shared.flush(waitingAtMost: .seconds(15))
+        if SyncOutbox.shared.hasPendingWork {
+            unitSwitchError = "Some workouts haven't uploaded yet. Try again when you're online."
+            return
+        }
         do {
-            try await profileService.updateWeightUnit(userId: profile.id, unit: unit)
+            try await profileService.switchWeightUnit(to: unit)
+            WeightUnit.current = unit
             self.profile?.weightUnit = unit
         } catch {
-            errorMessage = "Failed to update weight unit."
+            unitSwitchError = "Couldn't change units — nothing was changed. Check your connection and try again."
         }
     }
 

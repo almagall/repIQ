@@ -38,13 +38,13 @@ struct SetLoggerView: View {
         return !(exercise.isBodyweightOnly && !exercise.useAddedWeight)
     }
 
-    // Pound-canonical, matching stored set weights app-wide.
-    private let weightUnit = "lb"
+    // Stored weights are in the user's unit, so this is only the label.
+    private var weightUnit: String { WeightUnit.current.symbol }
 
-    private var fineIncrement: Double { 2.5 }
+    private var fineIncrement: Double { WeightUnit.current.fineStep }
 
     private var coarseIncrement: Double {
-        max(ProgressionService.weightIncrement(for: exercise?.equipment ?? ""), 5.0)
+        max(ProgressionService.weightIncrement(for: exercise?.equipment ?? ""), WeightUnit.current.coarseStep)
     }
 
     var body: some View {
@@ -540,7 +540,7 @@ struct SetLoggerView: View {
     @ViewBuilder
     private func weightBlock(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
         let showPlates = (exercise.equipment == "barbell" || exercise.equipment == "smith_machine")
-            && set.weight > AppConstants.Defaults.barWeight
+            && set.weight > WeightUnit.current.barWeight
 
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             Text("WEIGHT")
@@ -1154,9 +1154,13 @@ struct SetLoggerView: View {
                 tagPill("▼ MISS", color: RQColors.stateBacking)
             }
         } else if let previous, set.setType == .working {
-            let beat = set.weight > previous.weight
-                || (abs(set.weight - previous.weight) < 0.001 && set.reps > previous.reps)
-            let match = abs(set.weight - previous.weight) < 0.001 && set.reps == previous.reps
+            // "Same load" within half the smallest plate step, not exactly:
+            // after a unit switch last session's 155 lb reads 70.31 kg, and the
+            // 70 kg loaded today is the same bar, not a miss.
+            let sameLoad = abs(set.weight - previous.weight) < WeightUnit.current.fineStep / 2
+            let beat = (set.weight > previous.weight && !sameLoad)
+                || (sameLoad && set.reps > previous.reps)
+            let match = sameLoad && set.reps == previous.reps
 
             if beat {
                 tagPill("▲ BEAT", color: RQColors.stateAdvancing)

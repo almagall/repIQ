@@ -206,15 +206,15 @@ struct SetFeedbackEngine {
             if isBodyweightOnly || weightDelta <= 0 {
                 return "+\(repsDelta) rep\(repsDelta == 1 ? "" : "s") above target"
             } else if repsDelta <= 0 {
-                return "+\(formatDelta(weightDelta)) lbs over target"
+                return "+\(formatDelta(weightDelta)) \(WeightUnit.current.displayName) over target"
             } else {
-                return "+\(formatDelta(weightDelta)) lbs, +\(repsDelta) reps"
+                return "+\(formatDelta(weightDelta)) \(WeightUnit.current.displayName), +\(repsDelta) reps"
             }
         case .onTarget:
             return "Right on target"
         case .slightlyBelow:
-            if !isBodyweightOnly && weightDelta < -0.025 * 100 {
-                return "\(formatDelta(abs(weightDelta))) lbs under target"
+            if !isBodyweightOnly && weightDelta < -WeightUnit.current.fineStep {
+                return "\(formatDelta(abs(weightDelta))) \(WeightUnit.current.displayName) under target"
             } else if repsDelta < 0 {
                 return "\(abs(repsDelta)) rep\(abs(repsDelta) == 1 ? "" : "s") short"
             } else {
@@ -222,7 +222,7 @@ struct SetFeedbackEngine {
             }
         case .wellBelow:
             if !isBodyweightOnly && weightDelta < 0 {
-                return "\(formatDelta(abs(weightDelta))) lbs below target"
+                return "\(formatDelta(abs(weightDelta))) \(WeightUnit.current.displayName) below target"
             } else if repsDelta < 0 {
                 return "\(abs(repsDelta)) reps below target"
             } else {

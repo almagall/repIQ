@@ -103,6 +103,22 @@ struct ProgressionTarget: Codable, Sendable {
         return "\(lo)-\(hi)"
     }
 
+    /// This target with its weight on the nearest multiple of `increment`.
+    func onIncrement(_ increment: Double) -> ProgressionTarget {
+        guard increment > 0 else { return self }
+        let snapped = (targetWeight / increment).rounded() * increment
+        guard abs(snapped - targetWeight) > 0.0001 else { return self }
+        return ProgressionTarget(
+            exerciseId: exerciseId, trainingMode: trainingMode, targetWeight: snapped,
+            targetRepsLow: targetRepsLow, targetRepsHigh: targetRepsHigh, targetRPE: targetRPE,
+            decision: decision, reasoning: reasoning,
+            previousWeight: previousWeight, previousReps: previousReps, previousRPE: previousRPE,
+            estimatedOneRM: estimatedOneRM, mesocycleRPEOffset: mesocycleRPEOffset,
+            rpeFatigueDetected: rpeFatigueDetected, e1rmConfidence: e1rmConfidence,
+            programWeek: programWeek
+        )
+    }
+
     /// Effective RPE accounting for mesocycle progression
     var effectiveTargetRPE: Double {
         min(targetRPE + mesocycleRPEOffset, 9.5)
