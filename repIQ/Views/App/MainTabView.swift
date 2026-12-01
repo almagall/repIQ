@@ -82,8 +82,17 @@ struct MainTabView: View {
             if newPhase == .background || newPhase == .inactive {
                 workoutCoordinator.activeViewModel?.saveWorkoutState()
             }
+            // Coming back from the gym: the path monitor only fires on a
+            // change it saw while the app was running.
+            if newPhase == .active {
+                Task { await SyncOutbox.shared.flush() }
+            }
         }
         .task {
+            // Anything a previous run left queued — a workout finished in a
+            // dead zone and the app closed before signal came back.
+            Task { await SyncOutbox.shared.flush() }
+
             // Check for recoverable workout on app launch
             if WorkoutAutoSave.hasRecoverableState,
                let state = WorkoutAutoSave.load() {

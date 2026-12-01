@@ -211,6 +211,10 @@ struct ActiveWorkoutView: View {
                 performanceDeloadBanner(pending)
             }
 
+            if let notice = viewModel.offlineStartNotice {
+                offlineStartBanner(notice)
+            }
+
             // Proactive deload suggestion banner
             if let suggestion = viewModel.deloadSuggestion {
                 deloadSuggestionBanner(suggestion)
@@ -257,6 +261,36 @@ struct ActiveWorkoutView: View {
                 Spacer()
             }
         }
+    }
+
+    // MARK: - Offline Start Banner
+
+    private func offlineStartBanner(_ notice: String) -> some View {
+        HStack(alignment: .top, spacing: RQSpacing.sm) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 14))
+                .foregroundColor(RQColors.warning)
+            Text(notice)
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                withAnimation { viewModel.offlineStartNotice = nil }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(RQColors.textTertiary)
+                    .frame(width: 24, height: 24)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(RQSpacing.md)
+        .background(RQColors.warning.opacity(0.08))
+        .cornerRadius(RQRadius.large)
+        .padding(.horizontal, RQSpacing.screenHorizontal)
+        .padding(.top, RQSpacing.sm)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     // MARK: - Deload Suggestion Banner

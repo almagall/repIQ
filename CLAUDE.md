@@ -144,13 +144,17 @@ Critical to keep in your head when touching anything that writes data.
 - Profile is auto-created by a DB trigger on auth signup. If email confirmation delays the trigger, `RootView.AppState.syncUsernameFromMetadata()` patches the username on next sign-in (`repIQ/Views/App/RootView.swift`).
 - Auth client config: `repIQ/Config/Supabase.swift`. Anon key in source (safe — public).
 
-### Layer 2: OfflineSetQueue (local file-based queue)
+### Layer 2: SyncOutbox (ordered, durable write queue) + OfflineCache
 
-- File: `Documents/pending_sets.json`.
-- Triggered when `WorkoutService.saveSet()` throws (network failure).
-- Set marked completed locally so the user keeps lifting; re-sync fires on `NetworkMonitor.onReconnect`.
-- Per-set retry; no exponential backoff.
-- See `repIQ/Services/OfflineSetQueue.swift`.
+- **Every workout write goes through `SyncOutbox`** (`repIQ/Services/SyncOutbox.swift`, file `Documents/sync_outbox.json`): create session, save set, delete set, complete session, abandon, insert training max, and **finalize**. Writes are enqueued first and sent in the background, so logging a set is instant and works with no signal. (Replaced `OfflineSetQueue`, which only retried sets — a workout finished offline was never marked complete and never got its progression row. Its `pending_sets.json` is migrated on first launch.)
+- **Strict FIFO.** A set can't land before its session exists, and a finalization must not read history before its sets and completion are on the server. The drain stops at the first failure and retries on reconnect, at launch and on return to foreground.
+- **Every op is idempotent.** Ids are generated on the device (`SessionDraft`, `SetDraft`, `TrainingMaxDraft`) and inserts are insert-or-ignore on that id, so replaying an op whose response was lost is harmless. `completed_at` is the time the set/workout actually happened, not the sync time.
+- **Only a database rejection (`PostgrestError`, excluding PGRST30x auth) counts toward dropping a write** (after 5). Any other failure just waits — misclassifying an error must never lose a workout.
+- **Finalization** (`WorkoutFinalizer`, `PendingFinalization`): PR detection, the engine / 5/3/1 progression row, cycle verdict, goals — run from a `SavedWorkoutState` snapshot. Network failures throw (a target computed from a silently failed history fetch is a wrong target). Progress is checkpointed per exercise so a retry doesn't write a second progression row. `completeWorkout` waits ≤12s for it; otherwise the summary shows "Saved on your phone" and PRs/targets arrive with the sync.
+- **The completion is queued before the crash-recovery snapshot is cleared**, so one of the two always holds the workout.
+- **Offline start:** `OfflineCache` (Application Support, per user) keeps the template list and, per workout day, a `WorkoutDayContext` (previous sets, targets, TMs, wave contexts, PR baselines). Written on every online start, after each finalization, and warmed for the current program's days from the dashboard. A start with no signal prescribes from it and shows a notice; a context missing targets or TMs (`isComplete == false`) is never cached over a good one.
+- Use `supabase.auth.currentUser` (stored session) in offline-capable paths, never `auth.session` — that one refreshes over the network and throws offline.
+- Known limit: two sessions of the **same day** in a row, both offline, means the second is prescribed from the copy saved before the first. The engine catches up when the finalizations run.
 
 ### Layer 3: WorkoutAutoSave (crash recovery snapshot)
 
@@ -489,7 +493,7 @@ Raised surfaces go through **`.rqSheet(fill:radius:elevated:)`**, which supplies
 - **ViewModels** are `@Observable final class`. They run on the main actor by default in iOS 17+ Swift 6 mode (project sets `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`).
 - **Persistence**: Supabase first; OfflineSetQueue is a fallback, not a primary write target.
 - **Time**: store as `Date` (UTC under the hood). Display via `relativeDisplay` extension or `formatted(...)`.
-- **No `print` in committed code.** Swallow errors at boundaries (Supabase services already do this).
+- **No `print` in committed code.** Swallow errors at boundaries (Supabase services already do this) — except workout writes, which go through `SyncOutbox` and must not be swallowed.
 - **Comments**: only for the "why" — hidden invariants, workarounds for specific bugs, surprising behavior. No restating what well-named code already says.
 - **Filesystem-synchronized groups**: drop new Swift files anywhere under `repIQ/` and they're auto-included in the main app target. The widget target needs manual `project.pbxproj` edits.
 

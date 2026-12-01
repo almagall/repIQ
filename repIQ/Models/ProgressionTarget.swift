@@ -26,7 +26,7 @@ enum ProgressionDecision: String, Codable, Sendable {
     var isVerdict: Bool { self != .wave }
 }
 
-struct ProgressionTarget: Sendable {
+struct ProgressionTarget: Codable, Sendable {
     let exerciseId: UUID
     let trainingMode: TrainingMode
     let targetWeight: Double
