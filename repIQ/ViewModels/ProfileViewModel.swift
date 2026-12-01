@@ -16,10 +16,25 @@ final class ProfileViewModel {
             guard let userId = try? await supabase.auth.session.user.id else { return }
             profile = try await profileService.fetchProfile(userId: userId)
             if let unit = profile?.weightUnit { WeightUnit.current = unit }
+            if let equipment = profile?.equipmentSettings { EquipmentSettings.current = equipment }
         } catch {
             errorMessage = "Failed to load profile."
         }
         isLoading = false
+    }
+
+    /// Applies on this phone at once — prescriptions use it from the next
+    /// workout — then saves to the account so other devices get it.
+    func updateEquipmentSettings(_ settings: EquipmentSettings) async -> Bool {
+        EquipmentSettings.current = settings
+        profile?.equipmentSettings = settings
+        guard let profile else { return false }
+        do {
+            try await profileService.updateEquipmentSettings(userId: profile.id, settings: settings)
+            return true
+        } catch {
+            return false
+        }
     }
 
     var isSwitchingUnit = false

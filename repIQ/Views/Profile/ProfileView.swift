@@ -89,6 +89,19 @@ struct ProfileView: View {
 
                             Divider().background(RQColors.surfaceTertiary)
 
+                            // Available Weights — plates, bar, dumbbell step
+                            NavigationLink {
+                                AvailableWeightsView(viewModel: viewModel)
+                            } label: {
+                                settingsRow(
+                                    icon: "circle.grid.2x1",
+                                    title: "Available Weights",
+                                    value: availableWeightsSummary
+                                )
+                            }
+
+                            Divider().background(RQColors.surfaceTertiary)
+
                             // Rest Timer
                             Button {
                                 showRestTimerPicker = true
@@ -282,6 +295,14 @@ struct ProfileView: View {
                 Button("Cancel", role: .cancel) {}
             }
         }
+    }
+
+    /// "5 lb jumps" — the barbell step the gym's smallest plate allows.
+    private var availableWeightsSummary: String {
+        let unit = viewModel.profile?.safeWeightUnit ?? .current
+        let settings = (viewModel.profile?.equipmentSettings ?? .current)[unit]
+        let jump = (settings.plates.min() ?? 0) * 2
+        return "\(String(format: "%g", jump)) \(unit.symbol) jumps"
     }
 
     /// Single short summary string for the Body & Health row. Picks the

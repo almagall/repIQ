@@ -64,6 +64,9 @@ final class AppState {
         // Before any screen formats a weight. On an offline launch this fetch
         // fails and the last stored unit stands.
         WeightUnit.current = profile.safeWeightUnit
+        // Nil on the server means never edited: keep this phone's copy
+        // (defaults, or an edit whose upload failed) rather than resetting it.
+        if let equipment = profile.equipmentSettings { EquipmentSettings.current = equipment }
         needsOnboarding = !profile.safeHasCompletedOnboarding
     }
 
