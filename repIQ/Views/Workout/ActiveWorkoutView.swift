@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ActiveWorkoutView: View {
+    /// The long-layoff TM cut in the welcome-back prompt; on by default.
+    @State private var cutTrainingMax = true
     @Bindable var viewModel: ActiveWorkoutViewModel
     let onDismiss: () -> Void
 
@@ -48,15 +50,15 @@ struct ActiveWorkoutView: View {
             .animation(.easeInOut(duration: 0.3), value: viewModel.isCompleting)
             .rqScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
-            .alert("Finish Workout?", isPresented: $viewModel.showFinishConfirmation) {
+            .alert("Finish workout?", isPresented: $viewModel.showFinishConfirmation) {
                 Button("Finish", role: .none) {
                     Task { await viewModel.completeWorkout() }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(viewModel.totalCompletedSets) sets completed · \(formattedVolume) total volume")
+                Text("\(viewModel.totalCompletedSets) set\(viewModel.totalCompletedSets == 1 ? "" : "s") completed · \(formattedVolume) total volume")
             }
-            .alert("Abandon Workout?", isPresented: $viewModel.showAbandonConfirmation) {
+            .alert("Abandon workout?", isPresented: $viewModel.showAbandonConfirmation) {
                 Button("Abandon", role: .destructive) {
                     Task {
                         await viewModel.abandonWorkout()
@@ -67,7 +69,7 @@ struct ActiveWorkoutView: View {
             } message: {
                 Text("Your logged sets will be saved, but the session will be marked as abandoned.")
             }
-            .alert("Incomplete Working Sets", isPresented: $viewModel.showIncompleteWorkingSetsAlert) {
+            .alert("Incomplete working sets", isPresented: $viewModel.showIncompleteWorkingSetsAlert) {
                 Button("Continue anyway") {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         viewModel.confirmPendingNavigation()
@@ -215,8 +217,12 @@ struct ActiveWorkoutView: View {
                 workoutProgressBar
             }
 
-            // Performance-based deload prompt (take it or keep progressing)
-            if let pending = viewModel.pendingDeload {
+            // Back after time off: ease in or continue. Shown before the
+            // performance deload prompt, which waits behind it.
+            if let pending = viewModel.pendingReturn {
+                returnBanner(pending)
+            } else if let pending = viewModel.pendingDeload {
+                // Performance-based deload prompt (take it or keep progressing)
                 performanceDeloadBanner(pending)
             }
 
@@ -426,6 +432,87 @@ struct ActiveWorkoutView: View {
         .padding(.horizontal, RQSpacing.screenHorizontal)
         .padding(.top, RQSpacing.sm)
         .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // MARK: - Returning After Time Off Banner
+
+    private func returnBanner(_ pending: ActiveWorkoutViewModel.PendingReturn) -> some View {
+        let weeks = pending.daysAway / 7
+        let away = weeks >= 2 ? "\(weeks) weeks" : "\(pending.daysAway) days"
+        let cut = pending.offersTrainingMaxCut && cutTrainingMax
+        var parts: [String] = []
+        if !pending.restartNames.isEmpty {
+            parts.append("\(Self.listed(pending.restartNames)) restart\(pending.restartNames.count == 1 ? "s" : "") at the 5s week")
+        }
+        if cut {
+            let names = pending.trainingMaxIndices.compactMap { viewModel.exercises[safe: $0]?.exerciseName }
+            parts.append("\(Self.listed(names))'s training max drops 10%")
+        } else if !pending.waveEaseNames.isEmpty {
+            parts.append("\(Self.listed(pending.waveEaseNames)) run\(pending.waveEaseNames.count == 1 ? "s" : "") at 90% of the training max today")
+        }
+        if !pending.easeNames.isEmpty {
+            let lifts = parts.isEmpty ? "your lifts" : "the rest"
+            parts.append("\(lifts) start at 90% of the plan")
+        }
+        let plan = parts.isEmpty ? "" : " To ease back in, " + parts.joined(separator: " and ") + "."
+        let detail = "It's been \(away) since your last \(viewModel.dayName) session.\(plan) Or continue where you left off."
+
+        return VStack(alignment: .leading, spacing: RQSpacing.sm) {
+            HStack(spacing: RQSpacing.sm) {
+                RQIconBadge(systemName: "arrow.uturn.backward", size: 28)
+                Text("Welcome back")
+                    .font(RQTypography.headline)
+                    .foregroundColor(RQColors.textPrimary)
+                Spacer()
+            }
+
+            Text(detail)
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if pending.offersTrainingMaxCut {
+                Toggle(isOn: $cutTrainingMax) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Lower training max 10%")
+                            .font(RQTypography.subheadline)
+                            .foregroundColor(RQColors.textPrimary)
+                        Text("Recommended after a month off. The whole next cycle runs lighter.")
+                            .font(RQTypography.caption)
+                            .foregroundColor(RQColors.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(RQColors.accent)
+                .padding(.vertical, RQSpacing.xs)
+            }
+
+            HStack(spacing: RQSpacing.sm) {
+                Button("Ease back in") {
+                    withAnimation { viewModel.easeBackIn(cutTrainingMax: cutTrainingMax) }
+                }
+                .buttonStyle(.rqPrimaryCompact)
+
+                Button("Continue as planned") {
+                    withAnimation { viewModel.continueAsPlanned() }
+                }
+                .buttonStyle(.rqOutline)
+            }
+        }
+        .padding(RQSpacing.md)
+        .rqGlass(radius: 18, highlighted: true)
+        .padding(.horizontal, RQSpacing.screenHorizontal)
+        .padding(.top, RQSpacing.sm)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    /// "Bench", "Bench and Squat", "Bench, Squat and Press".
+    private static func listed(_ names: [String]) -> String {
+        switch names.count {
+        case 0: return ""
+        case 1: return names[0]
+        default: return names.dropLast().joined(separator: ", ") + " and " + names.last!
+        }
     }
 
     // MARK: - Training Max Review Banner

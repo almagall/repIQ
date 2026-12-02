@@ -49,6 +49,9 @@ struct PRCelebration: Identifiable, Equatable {
     let delta: String?         // e.g. "+10 lbs" or "+2 reps"
     let percentImprovement: Double? // e.g. 4.4 for 4.4%
     let estimated1RM: Double?  // Epley formula est. 1RM (weight PRs only)
+    /// The day the new PR is logged for — "N days ago" counts to this, so a
+    /// backdated workout doesn't measure from today.
+    var asOf: Date = Date()
 }
 
 /// Represents a single set row in the active workout UI.
@@ -115,8 +118,15 @@ struct WaveContext: Codable, Sendable {
     /// A cycle-end verdict that departed from the book and hasn't been
     /// answered yet — the banner offers the book's alternative.
     var pendingReview: PendingTrainingMaxReview?
+    /// This session only: a lift eased back in after time off (already in its
+    /// 5s week, so a restart would change nothing) runs its percentages off
+    /// 90% of the TM. Never saved as a TM; the cycle carries on from the real
+    /// one. Optional so contexts saved before it existed still decode.
+    var sessionLoadFactor: Double?
 
     var wave: WaveProgression.Wave { WaveProgression.wave(at: waveIndex) }
+    /// What today's sets are taken from.
+    var prescribingMax: Double { trainingMax * (sessionLoadFactor ?? 1) }
 }
 
 struct PendingTrainingMaxReview: Codable, Sendable {

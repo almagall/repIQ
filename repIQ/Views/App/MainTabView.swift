@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct MainTabView: View {
+    @State private var visitedTabs: Set<RQTabBar.Tab> = [.home]
+    @State private var bottomBarHeight: CGFloat = 0
     let workoutCoordinator: WorkoutCoordinator
 
     @Environment(\.scenePhase) private var scenePhase
@@ -25,27 +27,43 @@ struct MainTabView: View {
         )
     }
 
+    @ViewBuilder
+    private func tabRoot(_ tab: RQTabBar.Tab) -> some View {
+        switch tab {
+        case .home: DashboardView()
+        case .progress: ProgressTabView()
+        case .history: NavigationStack { WorkoutHistoryView() }
+        case .settings: ProfileView()
+        }
+    }
+
     var body: some View {
         // The system TabView keeps each tab's navigation state; its own bar is
         // hidden in favour of RQTabBar, which can hold the centre start button.
-        TabView(selection: $selectedTab) {
-            DashboardView()
-                .toolbar(.hidden, for: .tabBar)
-                .tag(RQTabBar.Tab.home)
+        // RQTabBar floats over the tabs. Screens inside a tab's
+        // NavigationStack lay out to the screen bottom regardless of any
+        // SwiftUI inset applied outside the stack (its UIKit scroll views
+        // never see it), so the bar's measured height is handed down two
+        // ways: as a bottom content margin for every scroll view, and as
+        // `rqTabBarInset` for the few screens that pin a button to the bottom.
+        // A plain container rather than a TabView with its bar hidden; tabs
+        // are kept alive once visited, so each keeps its navigation state.
+        ZStack(alignment: .bottom) {
+            ZStack {
+                ForEach(RQTabBar.Tab.allCases, id: \.self) { tab in
+                    if visitedTabs.contains(tab) {
+                        tabRoot(tab)
+                            .contentMargins(.bottom, bottomBarHeight + RQSpacing.lg, for: .scrollContent)
+                            .environment(\.rqTabBarInset, bottomBarHeight)
+                            .environment(\.rqTabIsActive, selectedTab == tab)
+                            .opacity(selectedTab == tab ? 1 : 0)
+                            .allowsHitTesting(selectedTab == tab)
+                            .accessibilityHidden(selectedTab != tab)
+                    }
+                }
+            }
+            .onChange(of: selectedTab) { _, tab in visitedTabs.insert(tab) }
 
-            ProgressTabView()
-                .toolbar(.hidden, for: .tabBar)
-                .tag(RQTabBar.Tab.progress)
-
-            NavigationStack { WorkoutHistoryView() }
-                .toolbar(.hidden, for: .tabBar)
-                .tag(RQTabBar.Tab.history)
-
-            ProfileView()
-                .toolbar(.hidden, for: .tabBar)
-                .tag(RQTabBar.Tab.you)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if workoutCoordinator.isMinimized, let vm = workoutCoordinator.activeViewModel {
                     WorkoutMiniBar(viewModel: vm) {
@@ -67,6 +85,13 @@ struct MainTabView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: workoutCoordinator.isMinimized)
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: BottomBarHeightKey.self, value: geo.size.height)
+            })
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+        .onPreferenceChange(BottomBarHeightKey.self) { height in
+            bottomBarHeight = height
         }
         .sheet(isPresented: $showStartSheet) {
             StartWorkoutSheet { template, day, date in
@@ -114,7 +139,7 @@ struct MainTabView: View {
                 }
             }
         }
-        .alert("Resume Workout?", isPresented: $showRecoveryAlert) {
+        .alert("Resume workout?", isPresented: $showRecoveryAlert) {
             Button("Resume") {
                 if let state = recoveredState {
                     workoutCoordinator.startRecoveredWorkout(state: state)
@@ -131,4 +156,19 @@ struct MainTabView: View {
             }
         }
     }
+}
+
+private struct BottomBarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension EnvironmentValues {
+    /// Height of RQTabBar (plus the mini-bar) over the current tab. A screen
+    /// that pins content to the bottom adds it below that content; scroll
+    /// views already get it as a content margin.
+    @Entry var rqTabBarInset: CGFloat = 0
+    /// Whether this tab is the one on screen. Tabs stay alive once visited,
+    /// so a screen that summarises training reloads when it comes back.
+    @Entry var rqTabIsActive: Bool = true
 }

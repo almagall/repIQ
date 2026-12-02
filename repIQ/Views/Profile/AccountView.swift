@@ -143,7 +143,7 @@ struct AccountView: View {
         .onAppear {
             username = profile?.username ?? ""
         }
-        .alert("Change Password", isPresented: $showPasswordResetAlert) {
+        .alert("Change password", isPresented: $showPasswordResetAlert) {
             Button("Send reset link") {
                 Task { await sendPasswordReset() }
             }

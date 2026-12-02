@@ -138,7 +138,7 @@ struct GymSearchView: View {
                 await performSearch()
             }
         }
-        .confirmationDialog("Remove Gym", isPresented: $showRemoveConfirmation, titleVisibility: .visible) {
+        .confirmationDialog("Remove gym", isPresented: $showRemoveConfirmation, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task { await removeGym() }
             }

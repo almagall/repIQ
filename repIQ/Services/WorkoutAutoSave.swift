@@ -52,6 +52,10 @@ struct SavedWorkoutState: Codable {
     let templateName: String
     let dayName: String
     let startTime: Date
+    /// The day the workout is logged for. Differs from `startTime` (the
+    /// elapsed timer's start, reset at the first set) for a backdated
+    /// workout. Optional so snapshots written before it existed still decode.
+    let workoutDate: Date?
     let exercises: [SavedExerciseState]
     let savedAt: Date
 
@@ -61,6 +65,7 @@ struct SavedWorkoutState: Codable {
         templateName: String,
         dayName: String,
         startTime: Date,
+        workoutDate: Date? = nil,
         exercises: [SavedExerciseState]
     ) {
         self.sessionId = sessionId
@@ -68,6 +73,7 @@ struct SavedWorkoutState: Codable {
         self.templateName = templateName
         self.dayName = dayName
         self.startTime = startTime
+        self.workoutDate = workoutDate
         self.exercises = exercises
         self.savedAt = Date()
     }

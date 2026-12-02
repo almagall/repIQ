@@ -195,7 +195,7 @@ struct ProfileView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .rqScreenBackground()
-            .navigationTitle("You")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .task {
@@ -259,7 +259,7 @@ struct ProfileView: View {
                     LoadingOverlay(message: "Converting your history…")
                 }
             }
-            .confirmationDialog("Rest Timer", isPresented: $showRestTimerPicker) {
+            .confirmationDialog("Rest timer", isPresented: $showRestTimerPicker) {
                 ForEach(restTimerOptions, id: \.self) { seconds in
                     Button("\(seconds)s (\(seconds / 60)m \(seconds % 60)s)") {
                         Task { await viewModel.updateRestTimer(seconds) }

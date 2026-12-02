@@ -119,7 +119,7 @@ struct TemplateEditorView: View {
                 .foregroundColor(RQColors.accent)
             }
         }
-        .alert("Add Workout Day", isPresented: $showAddDay) {
+        .alert("Add workout day", isPresented: $showAddDay) {
             TextField("Day name (e.g. Push Day)", text: $newDayName)
             TextField("Description (optional)", text: $newDayDescription)
             Button("Add") {
@@ -137,7 +137,7 @@ struct TemplateEditorView: View {
                 newDayDescription = ""
             }
         }
-        .alert("Delete Workout Day?", isPresented: $showDeleteDayConfirmation) {
+        .alert("Delete workout day?", isPresented: $showDeleteDayConfirmation) {
             Button("Delete", role: .destructive) {
                 if let day = dayToDelete {
                     Task { await viewModel.deleteWorkoutDay(day) }
