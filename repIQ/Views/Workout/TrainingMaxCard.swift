@@ -34,12 +34,10 @@ struct TrainingMaxCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RQSpacing.md) {
             HStack(spacing: RQSpacing.sm) {
-                Image(systemName: "scope")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(RQColors.accent)
+                RQIconBadge(systemName: "scope", size: 26)
                 Text("Training max")
-                    .rqLabel()
-                    .foregroundColor(RQColors.accent)
+                    .font(RQTypography.subheadline)
+                    .foregroundColor(RQColors.accentInk)
             }
 
             Text("Set your \(exercise?.exerciseName.lowercased() ?? "") training max")
@@ -65,7 +63,7 @@ struct TrainingMaxCard: View {
                     VStack(alignment: .leading, spacing: RQSpacing.xs) {
                         Text("TM · 90%")
                             .rqLabel()
-                            .foregroundColor(RQColors.accent)
+                            .foregroundColor(RQColors.accentInk)
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(trainingMax.map(format) ?? "—")
                                 .font(RQTypography.numbers)
@@ -75,17 +73,12 @@ struct TrainingMaxCard: View {
                                 .foregroundColor(RQColors.textTertiary)
                         }
                         Text("rounded to \(format(ProgressionService.weightIncrement(for: exercise?.equipment ?? "")))")
-                            .font(.system(size: 10))
+                            .font(RQTypography.caption)
                             .foregroundColor(RQColors.textTertiary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(RQSpacing.md)
-                    .background(RQColors.surfaceSecondary)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: RQRadius.medium, style: .continuous)
-                            .stroke(RQColors.accent.opacity(0.5), lineWidth: 0.5)
-                    )
-                    .cornerRadius(RQRadius.medium)
+                    .rqGlass(radius: 14, highlighted: true)
                 }
             }
 
@@ -95,7 +88,7 @@ struct TrainingMaxCard: View {
                 (Text(entersTrainingMaxDirectly ? "Have a 1RM instead? " : "Already know your TM? ")
                     .foregroundColor(RQColors.textSecondary)
                  + Text(entersTrainingMaxDirectly ? "Enter your 1RM" : "Enter it directly")
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.accentInk)
                     .fontWeight(.semibold))
                     .font(RQTypography.caption)
             }
@@ -117,7 +110,7 @@ struct TrainingMaxCard: View {
             } label: {
                 HStack(spacing: RQSpacing.sm) {
                     if isSaving {
-                        ProgressView().tint(RQColors.background)
+                        ProgressView().tint(RQColors.onAccent)
                     } else {
                         Image(systemName: "checkmark")
                             .font(.system(size: 13, weight: .bold))
@@ -125,22 +118,17 @@ struct TrainingMaxCard: View {
                     Text(trainingMax.map { "Start \(WaveProgression.wave(at: waveIndex).name) week at TM \(format($0))" } ?? "Enter a max to start")
                         .font(RQFont.outfit(15, .semibold)).monospacedDigit()
                 }
-                .foregroundColor(RQColors.background)
+                .foregroundColor(RQColors.onAccent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, RQSpacing.lg)
-                .background(RQColors.accent)
-                .clipShape(Capsule())
+                .background(Capsule().fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
+                .rqGlow(RQColors.accent, radius: 12, opacity: 0.35)
                 .opacity(trainingMax == nil || isSaving ? 0.35 : 1)
             }
             .disabled(trainingMax == nil || isSaving)
         }
         .padding(RQSpacing.lg)
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.accent.opacity(0.35), lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 20)
         .onAppear {
             if oneRepMaxText.isEmpty, let estimate {
                 oneRepMaxText = format(estimate.oneRepMax.rounded())
@@ -168,14 +156,13 @@ struct TrainingMaxCard: View {
                     .foregroundColor(RQColors.textTertiary)
             }
             Text(caption)
-                .font(.system(size: 10))
+                .font(RQTypography.caption)
                 .foregroundColor(RQColors.textTertiary)
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(RQSpacing.md)
-        .background(RQColors.surfaceSecondary)
-        .cornerRadius(RQRadius.medium)
+        .rqGlass(radius: 14)
     }
 
     private func format(_ weight: Double) -> String {

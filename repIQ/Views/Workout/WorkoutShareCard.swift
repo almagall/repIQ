@@ -148,7 +148,7 @@ struct WorkoutShareCard: View {
                     }
                 }
 
-                Text("\(exercise.setsCompleted) sets")
+                Text("\(exercise.setsCompleted) set\(exercise.setsCompleted == 1 ? "" : "s")")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundColor(RQColors.textTertiary)
             }

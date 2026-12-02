@@ -44,7 +44,7 @@ WorkoutCoordinator (hoisted to RootView, env-injected)
  └─ drives the fullScreenCover binding in MainTabView for the workout overlay
 ```
 
-- **Four tabs and a start button** in a custom `RQTabBar`: Home, Progress, +, History, You. (A 4th "Social" tab was removed for v1; History became a tab in the Dec 2026 redesign.)
+- **Four tabs and a start button** in a custom `RQTabBar`: Home, Progress, +, History, Settings (gear). (A 4th "Social" tab was removed for v1; History became a tab in the Dec 2026 redesign.)
 - **Observation:** Swift's `@Observable` macro everywhere — *not* `ObservableObject`. Bindings via `@Bindable`.
 - **State of truth:** `WorkoutCoordinator` owns the in-flight `ActiveWorkoutViewModel`. SwiftUI `@State` is for view-only ephemeral UI state.
 - **Navigation:** Each tab is its own `NavigationStack`. The active workout is presented via `fullScreenCover` whose binding is custom — dismissing it minimizes (preserves VM) instead of tearing down. See `MainTabView.expandedBinding`.
@@ -93,7 +93,7 @@ Xcode 16's **filesystem-synchronized groups** are used for the main `repIQ` targ
 
 ### Current services
 
-`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `InsightEngine`, `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `TargetAdherenceService` (Progress tab — grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
+`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `InsightEngine`, `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `ProgressReportService` (Progress tab report and insight rules), `TargetAdherenceService` (grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
 
 `TargetAdherenceService` grades **mode-aware**: hypertrophy counts every working set (they share one prescription), ramped strength counts only the top set (the ramp is meant to feel easy, and the engine judges the top set alone), straight-set strength counts every set. The set scheme isn't in `progression_log`, so straight sets are recognised by their *stored* targets all sharing one weight; reconstructed sessions (no stored targets) keep the top-set rule because they predate straight sets. Sessions logged before targets were persisted are **reconstructed at read time** from `progression_log` — each row is the prescription the *following* session was given, so the applicable one is the last recorded before that session started. That reconstruction is exact for everything actually graded; the only thing it can't reproduce is individual ramp-up weights, which were never graded.
 
@@ -243,6 +243,20 @@ Performance-based deloads (`.deload` / `.deloadVolume`) are computed at the *end
 
 Stateless by design: the decision is recomputed from actual sets every completion, so a still-declining user is re-prompted next session (no remembered choice). This is separate from the **time-based** proactive deload (`shouldSuggestDeload` → `deloadSuggestionBanner`, opt-in); the time-based banner is suppressed when a `pendingDeload` is already showing so the user never sees two deload prompts at once. Note: `weeksSinceDeload` is not passed at the completion call site, so the engine's "7+ weeks → force deload" ceiling is currently dead in this path — the 7-week case is handled entirely by the time-based suggestion.
 
+### Coming back after time off (`TimeAway`, `PendingReturn`)
+
+At `startWorkout`, if this workout day hasn't been trained for its usual rhythm (median gap between its recent sessions, clamped 2–14 days, default 7) **plus a week**, `ActiveWorkoutView.returnBanner` asks: **Ease back in** (`easeBackIn()`) or **Continue as planned** (`continueAsPlanned()`). Weekly days ask after 14 days, twice-a-week days after ~10. A backdated session older than the last one never asks. Session dates come from `WorkoutDayContext.recentSessionDates` (optional, so older caches decode) and are each session's `started_at` — the workout's date. (`completed_at` was wrong for backdated workouts until Dec 2026: the first set reset `startTime` for the elapsed timer and the completion used it. The workout's date now lives apart in `workoutDate`, also in the crash snapshot.)
+
+- **Ease back in:** every lift gets a lighter session.
+  - 5/3/1 lifts in their 3s or 5/3/1 week restart at the 5s week (in-memory `waveIndex = 0`; the journal row then names the 3s week next, and the deload-week verdict reads only the last three rows, so a restarted cycle grades itself).
+  - 5/3/1 lifts already in their 5s week run at 90% of the TM for this session only (`WaveContext.sessionLoadFactor`, carried in the crash snapshot; prescriptions, warm-ups and "% of TM" labels read `prescribingMax`). The deload week is left alone.
+  - Every other weighted engine lift drops each working set to 90% (`returnLoadFactor`), rounded down to the load grid, **and its GOAL snapshot moves with it**, so meeting the eased weight is a hit.
+  - After `trainingMaxCutDays` (28) away, the prompt also shows **Lower training max 10%** (on by default). Taking it saves every 5/3/1 TM on the day × 0.9 as a `.reset` row, so the whole next cycle runs lighter; those lifts then skip the session-only 90% (no 19% double cut).
+  - Nothing else persists; the engine judges what was actually lifted.
+- It's stateless like the deload prompt, worked out from dates at every start. It takes precedence: a pending performance deload waits behind it (kept as the lighter option on Ease back in, offered next on Continue), and the proactive time-based deload suggestion is skipped after time off.
+- Per-set feedback and the summary grade use each set's own GOAL snapshot, not a target re-derived from `progressionTarget` — otherwise a wave session, an eased-back return or an applied deload is graded against numbers the lifter was never given.
+- Not done yet: lowering a 5/3/1 training max by hand, and a "too heavy today" adjustment in the logger.
+
 ### Program rules: 5/3/1 (`WaveProgression`, `ProgressionRule.wave531`)
 
 The engine is *reactive* (reads the last sessions, decides); 5/3/1 is *scheduled* (TM + wave index determine everything, performance matters only at the cycle boundary). So a wave lift bypasses `calculateTarget` entirely. The seam is an enum switch on `progressionRule` at the four VM sites — `startWorkout`, `completeWorkout`, `hydrateRecoveredContext`, `substituteExercise` — not a protocol; with two rules a union context struct would be mostly optionals.
@@ -357,35 +371,48 @@ The state pushed to the activity. Fields:
 
 ### Progress (`repIQ/Views/Progress/ProgressTabView.swift`)
 
-Rebuilt Aug 2026 around **target adherence**. The tab answers one question — are your targets going up, and are you hitting them — and then stops. Order, top to bottom:
+Rebuilt Dec 2026 as a **coach's report** on one program over one period. It answers three questions: am I getting stronger and how fast, what should I do next, how am I doing overall. Built by `ProgressReportService` into `ProgressReport` / `LiftReport` / `Insight` (`repIQ/Models/ProgressReport.swift`), driven by `ProgressReportViewModel`. Every sentence comes from a fixed rule over logged sets, the engine journal and training maxes. Top to bottom:
 
-- **Program scope** (Sep 2026) — the whole tab describes **one template**: the one trained most recently, recomputed on every load so switching programs never leaves the tab on the old one. A caption-style `Menu` above the hero (`Program · 5/3/1 Boring But Big ▾`) appears only when more than one template has a completed session in the 28-day window (`TemplateService.fetchTemplatesWithHistory`); a pick holds for the session (in-memory, like `expandedDayIds`) and reverts next launch. Scoping is a filter, not a restructure: `fetchReport(templateId:)` filters sessions, and `fetchProgressionRate(workoutDayIds:)` filters `progression_log` by the template's day ids (the log has no template column). **Unplanned sessions** (no template) and sessions of a **deleted template** drop out under a scope — neither can be tied to a program, and neither is actionable. A user with only unplanned sessions gets the unscoped tab. The Rep Sheet banner is month-wide and unscoped. The **Home ring** applies the same last-trained default (`DashboardViewModel.scopedProgressionVerdict`) so the two screens still cannot disagree.
+- **Program and period.** The tab describes one template: the last trained, unless the user picked another this session (a `Menu`, shown only when more than one template has sessions in the last year). The period is **4 weeks / 3 months / 1 year** (`RQSegmented`). Unplanned sessions and deleted templates aren't in any program, so they don't appear.
+- **Verdict:** "Strength +4% in 4 weeks." plus "N of M lifts are moving up; Bench has stalled" (or "Pull is overdue"). A 5/3/1-only program mid-cycle reads **"On schedule."** — its training max only moves at cycle end, and "flat" would read as stalling.
+- **Do this next** — up to three `Insight` cards from `InsightRules`, problems first:
+  - **stalled:** the same target 3+ sessions running
+  - **missed day:** a day 10–60 days untrained while others moved on; past 60 it has left the rotation and isn't nagged about
+  - **paused:** nothing in 14+ days
+  - **slowing:** this period's e1RM gain under half the previous period's, which was ≥ 2%
+  - **goal behind / on track:** weight goals projected at the current pace
+  - **5/3/1 deload next**
+  - **easier at the same weight:** logged RPE down 1+
+  - **ready to move up**
+  - **PRs**
+  
+  Actions only navigate: open the lift, or **Start <day>** (`coordinator.startWorkout`, or `expand()` if a workout is already running). Advice such as a lighter week is text only.
+- **Three numbers** (`RQStatStrip`): sessions done vs planned (days in the program × weeks since the period or first session started), PRs from `personal_records` (weight / e1RM, one per lift per session), and strength %.
+- **Lifts**, grouped by day in template order. A day heading is hidden when the day has a single lift, because it would only repeat the lift's name.
+  - Each row shows a status tag (Moving up / Holding / Stalled / Eased back / Week n of 4 / New / Not lately / Not started) and what changed in its own terms: `160 × 10 → 155 × 15 · +9%`, `10 → 12 reps at 150`, or `Training max 130 → 135`, then "raised N days ago".
+  - Lifts untrained in the period collapse into "N more lifts".
+  - A row opens `LiftDetailView`, which shows:
+    - the next target with the engine's reasoning (5/3/1: the wave and its top set `125 × 1+`, plus the TM)
+    - a Swift Charts line (estimated max by default, with toggles for weight and reps; a 5/3/1 TM is drawn as steps, only once it has moved)
+    - the last six sessions as numbers with hit/graded
+    - heaviest set, estimated max and targets hit
+- **Rep Sheet** banner while unread, otherwise a link.
 
-- **Targets hero** (`TargetsHeroCard`) — "N/M targets going up **next session**", plus a stacked bar of the four engine decisions (more weight / more reps / same target / eased back) and a coaching line. Reports *progression*, not adherence: adherence is the section underneath, and a hero summarising its own rows is a subtotal, not a headline.
-- **Rep Sheet banner** (only while last month's sheet is unread)
-- **Focus card** (`TargetFocusCard`) — the single lift worth acting on, capped at one and omitted entirely when nothing is wrong. Deep-links straight to the exercise, skipping the day.
-- **Targets by day** (`DayTargetsPanel`) — one panel, one row per workout day, sorted worst-first. Days expand *in place* to reveal their lifts; the workout day is a real unit (it owns the targets and the progression history) but not a destination, so there's no third navigation level.
-- **Rep Sheet link** (once the sheet is no longer news)
+**Strength % is one measure everywhere.** For an engine lift it is the change in best e1RM (sets of 12 reps or fewer) from the period's first session to its last. For a 5/3/1 lift it is the product of the TM moves in the period. The tab's number is the mean across lifts with data. A row's Moving up / Holding status comes from the same number (≥ +1%), and the drill-in chart defaults to it. Before this, a row read "160 → 155 lb, Holding" under a +9% headline: the lifter had dropped five pounds for five more reps. **A 5/3/1 `reset` TM row is not counted.** It is the program restarting lighter on purpose (a missed + set, or time off); a 5/3/1 lift whose only TM move is a reset reads as on schedule, not as lost strength.
 
-Driven by `TargetsOverviewViewModel`, which owns four presentation states — `firstRun`, `baseline`, `active`, `paused` — so the hero always shows *some* honest number rather than a spinner or a stale percentage. The exercise drill-in is still `ExerciseProgressView` (via `ExerciseProgressLoaderView`).
+**Reloads** happen:
+- on `Notification.Name.workoutDataChanged` (posted by `SyncOutbox` when a finalization lands; Home and History listen too)
+- whenever the tab comes back on screen (`\.rqTabIsActive`)
+- on a period or program change
 
-**Two measurements, deliberately not derived from each other.** Adherence ("did you do what was asked") comes from logged sets vs stored targets; progression ("is the next target higher") comes from `progression_log`. They come apart constantly — a soft prescription yields high adherence and no progress — which is the whole insight the tab is built on.
+Loads are generation-guarded, and a failed fetch keeps the last report on screen rather than blanking it. Sets are fetched in 1,000-row pages (the PostgREST cap), covering the period and the one before it, which is what "slowing" needs.
 
-**They must count the same lifts, though.** `AdherenceRules.windowDays` (28) and `AdherenceRules.minSessions` (3) are shared by `fetchProgressionRate` and the day rows. When they drifted (56-day hero vs ungated 28-day rows) the day rows summed to 22 against a headline of 20. `DayAdherence.trackedExercises` applies the gate; the progression line is hidden entirely when no lift on a day qualifies.
+**Removed in this rebuild:**
+- adherence as the headline (`TargetsHeroCard`, `TargetFocusCard`, `TargetsOverviewViewModel`)
+- the lift list with sparklines and the separate trend card (`LiftListSection`, `LiftProgressService`, `StrengthChartCard`)
+- the adherence drill-in (`ExerciseTargetView`): prescribed vs achieved, where you miss
 
-**Percentages always show their fraction.** "71%" is unreadable alone; "52 of 72 sets hit" defines the number and the bar together. Day and report ratios are literally `hits ÷ graded` so the printed fraction can never disagree with the percentage — which is why the rollup is a raw set count rather than a mean of per-lift means.
-
-**Removed in the rebuild** (they described what happened rather than what to do, and each competed with the answer above): last-workout recap, training-days heatmap, recent-PR list and the all-PRs screen, monthly stats, lifetime totals, vs-past-you, volume trend and its week sheet, muscle-balance body diagram, strength-trajectory card, the lift-compare screen, the exercise picker, and the time-window picker. Eleven view files deleted. Long-range history lives in the monthly Rep Sheet. `ProgressDashboardViewModel` survives only because `WorkoutHistoryView` and `SessionDetailView` still use it — it is no longer wired to this tab, and much of what `loadDashboard` fetches now has no reader.
-
-**The hero metric is progression rate, not an e1RM trend.** `AnalyticsService.fetchProgressionRate` reads `progression_log`, scoped by exercise *and* workout day, and counts how many regularly-trained exercises (3+ logged sessions — one row is written per exercise per completed session, so the row count is the session count) had a latest decision of `increaseWeight` or `increaseReps`. e1RM was rejected as the headline because it is meaningless for bodyweight work and unreliable in the 10–15 rep band — the same reason `ProgressionService` doesn't feed it into hypertrophy decisions. e1RM still drives the per-lift trajectory rows, where the reps are low enough for it to hold.
-
-**Muscle balance is measured in sets per week, not volume.** Absolute load differs between muscle groups for physiological reasons, so a volume share painted legs and back as dominant and arms as neglected for every user regardless of programming. `MuscleGroupVolume.setCount` is a `Double` because synergists earn half a set on compound lifts.
-
-**Layout is a flow, not stacked cards.** The hero is the only bordered element; everything else is separated by whitespace and hairline rules. `RQCard` takes `bordered: Bool = true` — the Progress components pass `false`. This is currently piloted on Progress only, so the tab deliberately looks different from Home and Profile.
-
-**No coloured left accent bars anywhere on this tab.** They read as generated-UI boilerplate; state is signalled by a hairline rule plus a coloured uppercase label instead. Colour marks data (a number, a percentage, a status word), never a container.
-
-**Removed from this tab** (see Recent ships for reasoning): MEV/MAV/MRV volume landmarks, effective reps, the push:pull ratio strip, and the 0–100 consistency score with its letter grade. `AnalyticsService.fetchVolumeLandmarkData`, `fetchEffectiveRepsSummary`, `fetchPushPullBalance` and `fetchConsistencyScore` were deleted along with their model types.
+Targets hit is now one figure on the lift screen. `TargetAdherenceService` and `AnalyticsService.fetchProgressionRate` remain: the Home ring still uses the latter. Long-range history lives in the monthly Rep Sheet.
 
 ### Profile (`repIQ/Views/Profile/ProfileView.swift`)
 
@@ -458,7 +485,7 @@ The `expandedBinding` in `MainTabView` is custom: its `set` calls `coordinator.m
 - **Glow only on accent elements** (`.rqGlow`): rings, the primary button, chart lines, trained-day cells. Nothing else glows.
 - **Primary action**: `RQPrimaryButtonStyle` (`.buttonStyle(.rqPrimary)` / `.rqPrimaryCompact`) — `accentDeep → accentLight` gradient capsule with glow, `onAccent` text. One per screen. Secondary: `.rqOutline` (outlined capsule). `RQButton` follows the same styles.
 - **Labels are sentence case.** No uppercase + letter-spaced labels and no monospaced text anywhere — both were the main "AI-generated" tells. (`rqLabel()` / `rqSheetLabel()` no longer uppercase.) The Rep Sheet deck (`Views/Social/Wrapped`) deliberately keeps its own spec-card look.
-- **Navigation**: custom `RQTabBar` (Home, Progress, raised gradient "+", History, You) over a hidden system `TabView`, which still preserves each tab's state. "+" opens `StartWorkoutSheet` (up-next day first, via `UpNext.pick`) or resumes a running workout. Screens that need a bespoke top bar (workout, summary, Home) hide the nav bar and draw a header — iOS 26 wraps toolbar items in its own glass capsules. Every other screen uses an **inline** nav title: iOS 26 ignores `UINavigationBarAppearance.largeTitleTextAttributes` from SwiftUI, so a large title renders in system bold instead of Outfit.
+- **Navigation**: custom `RQTabBar` (Home, Progress, raised gradient "+", History, Settings) floating over a plain container in `MainTabView` (not a system `TabView`; tabs are kept alive once visited, so each keeps its navigation state). Screens inside a tab's `NavigationStack` ignore any SwiftUI inset applied outside the stack, so the bar's measured height reaches them as a bottom `contentMargins` for every scroll view and as `\.rqTabBarInset` for a screen that pins a button to the bottom (`ProgramDetailView`). A new screen with bottom-pinned content inside a tab must add `rqTabBarInset` below it. "+" opens `StartWorkoutSheet` (up-next day first, via `UpNext.pick`) or resumes a running workout. Screens that need a bespoke top bar (workout, summary, Home) hide the nav bar and draw a header — iOS 26 wraps toolbar items in its own glass capsules. Every other screen uses an **inline** nav title: iOS 26 ignores `UINavigationBarAppearance.largeTitleTextAttributes` from SwiftUI, so a large title renders in system bold instead of Outfit.
 
 ### Colors (`RQColors`)
 

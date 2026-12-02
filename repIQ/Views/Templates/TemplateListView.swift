@@ -77,7 +77,7 @@ struct TemplateListView: View {
                     }
                 }
             }
-            .alert("New Template", isPresented: $showNewTemplateOptions) {
+            .alert("New template", isPresented: $showNewTemplateOptions) {
                 Button("Custom template") {
                     showCreateTemplate = true
                 }

@@ -43,7 +43,7 @@ struct TemplateManagementView: View {
                 }
             }
         }
-        .confirmationDialog("New Template", isPresented: $showNewTemplateOptions, titleVisibility: .visible) {
+        .confirmationDialog("New template", isPresented: $showNewTemplateOptions, titleVisibility: .visible) {
             Button("Custom template") {
                 showCreateTemplate = true
             }

@@ -12,27 +12,8 @@ struct MuscleHeatmapView: View {
         VStack(spacing: RQSpacing.md) {
             // Front + Back diagrams side by side
             HStack(spacing: RQSpacing.sm) {
-                VStack(spacing: RQSpacing.xxs) {
-                    BodyView(gender: gender, side: .front)
-                        .heatmap(heatmapData, colorScale: .workout)
-                        .bodyStyle(.neon)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 240)
-                    Text("Front")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-                }
-
-                VStack(spacing: RQSpacing.xxs) {
-                    BodyView(gender: gender, side: .back)
-                        .heatmap(heatmapData, colorScale: .workout)
-                        .bodyStyle(.neon)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 240)
-                    Text("Back")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-                }
+                figure(side: .front, label: "Front")
+                figure(side: .back, label: "Back")
             }
 
             // Legend
@@ -40,12 +21,56 @@ struct MuscleHeatmapView: View {
         }
     }
 
+    // MARK: - Figure
+
+    private func figure(side: BodySide, label: String) -> some View {
+        VStack(spacing: RQSpacing.xxs) {
+            GeometryReader { geo in
+                let canvas = Self.canvas(gender: gender, side: side)
+                let scale = min(geo.size.width / canvas.width, geo.size.height / canvas.height)
+                BodyView(gender: gender, side: side)
+                    .heatmap(heatmapData, colorScale: Self.colorScale)
+                    .bodyStyle(.neon)
+                    // MuscleMap centres its canvas, not the figure, and the
+                    // male back figure sits well left of its canvas — so the
+                    // "Back" label under it looked off-centre.
+                    .offset(x: canvas.figureOffset * scale)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 240)
+            Text(label)
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.textTertiary)
+        }
+    }
+
+    /// MuscleMap's canvas size per figure, and how far the figure's centre
+    /// sits from the canvas centre (canvas units, measured from its path data).
+    private static func canvas(gender: BodyGender, side: BodySide) -> (width: CGFloat, height: CGFloat, figureOffset: CGFloat) {
+        switch (gender, side) {
+        case (.male, .front): return (727, 1280, 13)
+        case (.male, .back): return (600, 1300, 73)
+        case (.female, .front): return (650, 1450, 0)
+        default: return (500, 1430, 0)
+        }
+    }
+
+    /// The trained muscles in repIQ's blue rather than the package's
+    /// yellow-to-red workout scale.
+    private static let colorScale = HeatmapColorScale(colors: [
+        RQColors.track,
+        RQColors.accentDeep,
+        RQColors.accentLight,
+    ])
+
     // MARK: - Heatmap Data
 
     private var heatmapData: [MuscleIntensity] {
         var result: [MuscleIntensity] = []
         for (key, sets) in muscleVolume where sets > 0 {
-            let intensity = min(Double(sets) / 6.0, 1.0)
+            // Floor at 0.35 so a single set still reads as trained, not as
+            // a faint tint of the untrained grey.
+            let intensity = max(0.35, min(Double(sets) / 6.0, 1.0))
             let muscles = muscleMappings[key] ?? []
             for muscle in muscles {
                 result.append(MuscleIntensity(muscle: muscle, intensity: intensity))

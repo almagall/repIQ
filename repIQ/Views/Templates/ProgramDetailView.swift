@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ProgramDetailView: View {
+    @Environment(\.rqTabBarInset) private var tabBarInset
     let program: ProgramDefinition
     var onProgramCreated: () -> Void = {}
     @State private var viewModel = ProgramBrowserViewModel()
@@ -22,9 +23,9 @@ struct ProgramDetailView: View {
                             .foregroundColor(RQColors.textSecondary)
 
                         HStack(spacing: RQSpacing.md) {
-                            statItem(value: "\(program.daysPerWeek)", label: "DAYS/WK")
-                            statItem(value: program.difficulty.displayName, label: "LEVEL")
-                            statItem(value: "\(totalExerciseCount)", label: "EXERCISES")
+                            statItem(value: "\(program.daysPerWeek)", label: "Days a week")
+                            statItem(value: program.difficulty.displayName, label: "Level")
+                            statItem(value: "\(totalExerciseCount)", label: "Exercises")
                         }
                     }
                 }
@@ -63,7 +64,7 @@ struct ProgramDetailView: View {
             }
             .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.top, RQSpacing.md)
-            .padding(.bottom, RQSpacing.sm)
+            .padding(.bottom, RQSpacing.sm + tabBarInset)
             .rqScreenBackground()
         }
         .rqScreenBackground()

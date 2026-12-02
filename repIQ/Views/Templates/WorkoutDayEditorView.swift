@@ -148,7 +148,7 @@ struct WorkoutDayEditorView: View {
         .sheet(item: $supersetSource) { source in
             supersetPickerSheet(source: source)
         }
-        .alert("Delete Exercise", isPresented: $showDeleteConfirmation) {
+        .alert("Delete exercise", isPresented: $showDeleteConfirmation) {
             Button("Cancel", role: .cancel) {
                 exerciseToDelete = nil
             }

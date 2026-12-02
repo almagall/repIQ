@@ -7,15 +7,14 @@ struct PRCelebrationView: View {
     var body: some View {
         VStack(spacing: RQSpacing.lg) {
             // Icon — stays gold
-            Image(systemName: celebration.prType.icon)
-                .font(.system(size: 36))
-                .foregroundColor(RQColors.warning)
-                .padding(.top, RQSpacing.lg)
+            RQIconBadge(systemName: celebration.prType.icon, size: 56)
+                .rqGlow(RQColors.accent, radius: 14, opacity: 0.4)
+                .padding(.top, RQSpacing.md)
 
             // Title — brand blue
             Text(celebration.prType.label)
                 .font(RQTypography.title1)
-                .foregroundColor(RQColors.accent)
+                .foregroundColor(RQColors.textPrimary)
 
             // Exercise name
             Text(celebration.exerciseName)
@@ -30,13 +29,7 @@ struct PRCelebrationView: View {
                         .foregroundColor(RQColors.success)
 
                     if let pct = celebration.percentImprovement, pct > 0 {
-                        Text(String(format: "%.1f%% increase", pct))
-                            .font(RQTypography.caption)
-                            .foregroundColor(RQColors.success)
-                            .padding(.horizontal, RQSpacing.sm)
-                            .padding(.vertical, RQSpacing.xxs)
-                            .background(RQColors.success.opacity(0.15))
-                            .cornerRadius(RQRadius.small)
+                        RQTag(text: String(format: "+%.1f%%", pct), tint: RQColors.stateAdvancing)
                     }
                 }
             }
@@ -45,9 +38,9 @@ struct PRCelebrationView: View {
             VStack(spacing: RQSpacing.md) {
                 // New PR
                 VStack(spacing: RQSpacing.xxs) {
-                    Text("NEW")
+                    Text("New")
                         .font(RQTypography.label)
-                        .foregroundColor(RQColors.success)
+                        .foregroundColor(RQColors.stateAdvancing)
                     Text(celebration.newValue)
                         .font(RQTypography.numbers)
                         .foregroundColor(RQColors.textPrimary)
@@ -61,7 +54,7 @@ struct PRCelebrationView: View {
                             Text("\(formatWeight(est1RM)) \(WeightUnit.current.displayName)")
                                 .font(RQTypography.caption)
                                 .fontWeight(.semibold)
-                                .foregroundColor(RQColors.accent)
+                                .foregroundColor(RQColors.accentInk)
                         }
                         .padding(.top, RQSpacing.xxs)
                     }
@@ -81,8 +74,9 @@ struct PRCelebrationView: View {
                         .foregroundColor(RQColors.textSecondary)
 
                     if let date = celebration.previousDate {
-                        let days = Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 0
-                        Text("\(days) days ago · \(date.formatted(.dateTime.month(.abbreviated).day().year()))")
+                        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date), to: Calendar.current.startOfDay(for: celebration.asOf)).day ?? 0
+                        let ago = days == 0 ? "Same day" : days == 1 ? "The day before" : "\(days) days before"
+                        Text("\(ago) · \(date.formatted(.dateTime.month(.abbreviated).day().year()))")
                             .font(RQTypography.caption)
                             .foregroundColor(RQColors.textTertiary)
                     }
@@ -90,25 +84,15 @@ struct PRCelebrationView: View {
             }
             .padding(RQSpacing.lg)
             .frame(maxWidth: .infinity)
-            .background(RQColors.surfaceTertiary)
-            .cornerRadius(RQRadius.large)
+            .rqGlass(radius: 18)
 
-            // Continue button — brand blue
-            Button {
-                onDismiss()
-            } label: {
-                Text("Continue")
-                    .font(RQTypography.headline)
-                    .foregroundColor(RQColors.background)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, RQSpacing.md)
-                    .background(RQColors.accent)
-                    .cornerRadius(RQRadius.large)
-            }
+            Button("Continue") { onDismiss() }
+                .buttonStyle(.rqPrimary)
         }
         .padding(RQSpacing.xl)
-        .rqScreenBackground()
-        .cornerRadius(RQRadius.extraLarge)
+        .background(RQScreenBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(RQColors.glassStroke, lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
         .padding(.horizontal, RQSpacing.xl)
     }

@@ -484,7 +484,7 @@ struct OnboardingView: View {
                 }
 
                 if selectedGymName == nil {
-                    Text("You can set your gym anytime from the You tab")
+                    Text("You can set your gym anytime from Settings")
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
                 }

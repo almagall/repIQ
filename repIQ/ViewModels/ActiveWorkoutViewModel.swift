@@ -12,6 +12,11 @@ final class ActiveWorkoutViewModel {
     /// and progression-target queries by (exercise, day) instead of just exercise.
     var currentWorkoutDayId: UUID?
     var startTime: Date = Date()
+    /// The day this workout is logged for — `date` from `startWorkout`. Kept
+    /// apart from `startTime`, which restarts at the first set for the
+    /// elapsed timer: reusing it lost the date of a backdated workout, which
+    /// was then completed (and sorted in history) as if done today.
+    private var workoutDate: Date = Date()
     var elapsedSeconds: Int = 0
     var isLoading = false
     var errorMessage: String?
@@ -52,6 +57,40 @@ final class ActiveWorkoutViewModel {
         let exerciseNames: [String]
     }
     var pendingDeload: PendingDeload?
+
+    // MARK: - Returning After Time Off
+    /// Set when this day hasn't been trained for a missed week beyond the
+    /// lifter's usual rhythm (`TimeAway`). Offers to ease back in — 5/3/1
+    /// lifts mid-cycle restart at the 5s week, other lifts start at 90% of
+    /// the plan — or to continue as planned. Like the deload prompt it is
+    /// stateless: worked out from session dates at every start.
+    struct PendingReturn {
+        let daysAway: Int
+        /// 5/3/1 lifts in their 3s or 5/3/1 week. The 5s week needs no
+        /// restart and the deload week is already light.
+        let restartIndices: [Int]
+        /// 5/3/1 lifts already in their 5s week: eased to 90% of the TM for
+        /// this session instead (a restart would change nothing).
+        let waveEaseIndices: [Int]
+        /// Engine lifts with a weighted prescription from last time.
+        let easeIndices: [Int]
+        /// Every 5/3/1 lift with a TM, for the long-layoff TM cut.
+        let trainingMaxIndices: [Int]
+
+        /// After about a month away the book resets the TM 10%; the prompt
+        /// offers it (on by default) alongside easing back in.
+        var offersTrainingMaxCut: Bool { daysAway >= ActiveWorkoutViewModel.trainingMaxCutDays && !trainingMaxIndices.isEmpty }
+
+        var restartNames: [String] = []
+        var waveEaseNames: [String] = []
+        var easeNames: [String] = []
+    }
+    var pendingReturn: PendingReturn?
+    /// What "ease back in" takes off a regular lift's planned weight, and
+    /// off a 5s-week 5/3/1 lift's TM for the session.
+    static let returnLoadFactor = 0.9
+    /// Days away after which the prompt also offers cutting 5/3/1 TMs 10%.
+    static let trainingMaxCutDays = 28
 
     // MARK: - Rest Timer
     var restTimerRemaining: Int = 0
@@ -749,6 +788,7 @@ final class ActiveWorkoutViewModel {
         sessionId = draft.id
         currentWorkoutDayId = day.id
         startTime = date
+        workoutDate = date
 
         // 2–3. History, targets, training maxes and PR marks: from the server
         //      when it answers, otherwise the last copy saved on this phone.
@@ -904,10 +944,47 @@ final class ActiveWorkoutViewModel {
             )
         }
 
+        // 8b. Back after time off? Asked before anything else; a pending
+        //     performance deload waits behind it (the view shows one prompt
+        //     at a time) and is kept as the lighter option if they ease in.
+        if let away = TimeAway.daysAway(sessionDates: context.recentSessionDates ?? [], startingAt: date) {
+            let restart = exercises.indices.filter { i in
+                guard exercises[i].progressionRule == .wave531, let index = exercises[i].waveContext?.waveIndex else { return false }
+                return index == 1 || index == 2
+            }
+            // The deload week is already light; the 5s week gets 90%.
+            let waveEase = exercises.indices.filter { i in
+                exercises[i].progressionRule == .wave531 && exercises[i].waveContext?.waveIndex == 0
+            }
+            let withTrainingMax = exercises.indices.filter { i in
+                exercises[i].progressionRule == .wave531 && exercises[i].waveContext != nil
+            }
+            let flaggedForDeload = Set(pendingDeload?.exerciseIndices ?? [])
+            let ease = exercises.indices.filter { i in
+                exercises[i].progressionRule == .autoregulated
+                    && !exercises[i].previousSets.isEmpty
+                    && !flaggedForDeload.contains(i)
+                    && exercises[i].sets.contains { $0.setType == .working && $0.weight > 0 }
+            }
+            if !restart.isEmpty || !waveEase.isEmpty || !ease.isEmpty {
+                pendingReturn = PendingReturn(
+                    daysAway: away,
+                    restartIndices: restart,
+                    waveEaseIndices: waveEase,
+                    easeIndices: ease,
+                    trainingMaxIndices: withTrainingMax,
+                    restartNames: restart.map { exercises[$0].exerciseName },
+                    waveEaseNames: waveEase.map { exercises[$0].exerciseName },
+                    easeNames: ease.map { exercises[$0].exerciseName }
+                )
+            }
+        }
+
         // 9. Check if proactive (time-based) deload should be suggested. Skip
         //    when a performance deload prompt is already pending so the user
-        //    isn't shown two deload prompts at once.
-        if pendingDeload == nil, let templateId = template.id as UUID? {
+        //    isn't shown two deload prompts at once — and after time off,
+        //    which is its own recovery.
+        if pendingDeload == nil, pendingReturn == nil, let templateId = template.id as UUID? {
             deloadSuggestion = try? await progressionService.shouldSuggestDeload(
                 userId: userId,
                 templateId: templateId
@@ -946,10 +1023,14 @@ final class ActiveWorkoutViewModel {
                 estimatedOneRM: target.estimatedOneRM
             )
 
-            // Update pre-filled set values to match deload targets
-            for j in exercises[i].sets.indices where !exercises[i].sets[j].isCompleted {
+            // Update pre-filled working sets *and* their GOAL snapshots: the
+            // snapshot is what's persisted as the target, and leaving it at
+            // the pre-deload weight graded a lifter who did the deload as a miss.
+            for j in exercises[i].sets.indices
+            where !exercises[i].sets[j].isCompleted && exercises[i].sets[j].setType == .working {
+                let old = exercises[i].sets[j]
                 let prev = exercises[i].previousSets.first?[safe: j]
-                let (w, r, _) = Self.perSetTarget(
+                let (w, r, rpe) = Self.perSetTarget(
                     decision: exercises[i].progressionTarget,
                     previousSet: prev,
                     trainingMode: exercises[i].trainingMode,
@@ -958,11 +1039,88 @@ final class ActiveWorkoutViewModel {
                     totalSets: exercises[i].targetSets,
                     equipment: exercises[i].equipment
                 )
-                exercises[i].sets[j].weight = w
-                exercises[i].sets[j].reps = r
+                exercises[i].sets[j] = SetEntry(
+                    setNumber: old.setNumber, setType: old.setType, weight: w, reps: r,
+                    targetWeight: w, targetReps: r, targetRPE: rpe
+                )
             }
         }
         deloadSuggestion = nil
+    }
+
+    // MARK: - Returning After Time Off Actions
+
+    /// Restart mid-cycle 5/3/1 lifts at the 5s week and take 10% off every
+    /// other lift's planned weight for this session. Lifts already flagged
+    /// for a performance deload keep their (lighter) deload targets. Nothing
+    /// persists: the engine judges what was actually lifted, and a restarted
+    /// wave lift's journal row names the 3s week next, as after any 5s week.
+    ///
+    /// `cutTrainingMax` (offered after `trainingMaxCutDays`): every 5/3/1 TM
+    /// on the day drops 10% and is saved (`.reset`, the book's own rule), so
+    /// the whole next cycle runs lighter. A lift whose TM was cut isn't also
+    /// eased to 90% for the session — that would take 19% off.
+    func easeBackIn(cutTrainingMax: Bool = false) {
+        guard let pending = pendingReturn else { return }
+        let cut = cutTrainingMax && pending.offersTrainingMaxCut
+
+        if cut, let userId = currentUserId {
+            for i in pending.trainingMaxIndices where exercises.indices.contains(i) {
+                guard var context = exercises[i].waveContext,
+                      !exercises[i].sets.contains(where: \.isCompleted) else { continue }
+                let lowered = WaveProgression.round(context.trainingMax * Self.returnLoadFactor, equipment: exercises[i].equipment)
+                queueTrainingMax(userId: userId, exerciseId: exercises[i].exerciseId, value: lowered, source: .reset)
+                context.trainingMax = lowered
+                exercises[i].waveContext = context
+            }
+        }
+
+        for i in pending.restartIndices where exercises.indices.contains(i) {
+            guard var context = exercises[i].waveContext,
+                  !exercises[i].sets.contains(where: \.isCompleted) else { continue }
+            context.waveIndex = 0
+            exercises[i].waveContext = context
+            exercises[i].sets = Self.waveSetEntries(context: context, waveIndex: 0, equipment: exercises[i].equipment)
+        }
+
+        for i in pending.waveEaseIndices where exercises.indices.contains(i) {
+            guard var context = exercises[i].waveContext,
+                  !exercises[i].sets.contains(where: \.isCompleted) else { continue }
+            if !cut { context.sessionLoadFactor = Self.returnLoadFactor }
+            exercises[i].waveContext = context
+            exercises[i].sets = Self.waveSetEntries(context: context, waveIndex: context.waveIndex, equipment: exercises[i].equipment)
+        }
+
+        for i in pending.easeIndices where exercises.indices.contains(i) {
+            let grid = WeightUnit.current.loadGrid(for: exercises[i].equipment)
+            for j in exercises[i].sets.indices
+            where !exercises[i].sets[j].isCompleted && exercises[i].sets[j].setType == .working && exercises[i].sets[j].weight > 0 {
+                let old = exercises[i].sets[j]
+                let eased = grid.down(old.weight * Self.returnLoadFactor)
+                // The GOAL snapshot moves with it: the eased weight is what
+                // was asked today, so meeting it is a hit, not a miss.
+                exercises[i].sets[j] = SetEntry(
+                    setNumber: old.setNumber,
+                    setType: old.setType,
+                    weight: eased,
+                    reps: old.reps,
+                    targetWeight: eased,
+                    targetReps: old.targetReps,
+                    targetRPE: old.targetRPE
+                )
+            }
+        }
+
+        pendingReturn = nil
+        pendingDeload = nil
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    /// Keep today's prescription. A performance deload waiting behind the
+    /// prompt is offered next.
+    func continueAsPlanned() {
+        pendingReturn = nil
     }
 
     // MARK: - Performance Deload Prompt Actions
@@ -1041,7 +1199,7 @@ final class ActiveWorkoutViewModel {
     static func waveSetEntries(context: WaveContext?, waveIndex: Int, equipment: String) -> [SetEntry] {
         if let context {
             return WaveProgression.prescribe(
-                trainingMax: context.trainingMax, waveIndex: context.waveIndex, equipment: equipment
+                trainingMax: context.prescribingMax, waveIndex: context.waveIndex, equipment: equipment
             ).enumerated().map { i, p in
                 SetEntry(setNumber: i + 1, setType: .working, weight: p.weight, reps: p.reps,
                          targetWeight: p.weight, targetReps: p.reps)
@@ -1132,7 +1290,7 @@ final class ActiveWorkoutViewModel {
         let finishedAt = Date()
         let duration = Int(finishedAt.timeIntervalSince(startTime))
         // A backdated workout completes on the day it was logged for.
-        let isBackdated = !Calendar.current.isDateInToday(startTime)
+        let isBackdated = !Calendar.current.isDateInToday(workoutDate)
 
         // Hand the finish to the outbox *before* the recovery snapshot is
         // cleared, so at every moment one of the two holds the workout. The
@@ -1142,7 +1300,7 @@ final class ActiveWorkoutViewModel {
         let snapshot = makeSavedState(sessionId: sessionId)
         SyncOutbox.shared.enqueue(.completeSession(
             sessionId: sessionId, durationSeconds: duration,
-            completedAt: isBackdated ? startTime : finishedAt
+            completedAt: isBackdated ? workoutDate : finishedAt
         ))
         SyncOutbox.shared.enqueue(.finalize(PendingFinalization(
             sessionId: sessionId, userId: userId, workout: snapshot
@@ -1202,7 +1360,7 @@ final class ActiveWorkoutViewModel {
         summary.completedGoals = result?.completedGoals ?? []
         summary.workoutName = dayName.isEmpty ? templateName : "\(templateName) — \(dayName)"
         summary.dayName = dayName
-        summary.workoutDate = startTime
+        summary.workoutDate = workoutDate
 
         // Compute performance grades from set feedback
         let allFeedbacks = Array(setFeedback.values)
@@ -1342,7 +1500,8 @@ final class ActiveWorkoutViewModel {
                     previousDate: heaviest?.achievedAt,
                     delta: heaviest.map { _ in "+\(formatWeightForPR(weightDelta)) \(WeightUnit.current.displayName)" },
                     percentImprovement: heaviest.map { (weightDelta / $0.weight) * 100 },
-                    estimated1RM: est1RM
+                    estimated1RM: est1RM,
+                    asOf: workoutDate
                 )
                 baseline.heaviest = newMark
                 // A new heaviest weight is also, trivially, the most reps ever at
@@ -1368,7 +1527,8 @@ final class ActiveWorkoutViewModel {
                     previousDate: previous.achievedAt,
                     delta: "+\(repDelta) reps",
                     percentImprovement: (Double(repDelta) / Double(previous.reps)) * 100,
-                    estimated1RM: nil
+                    estimated1RM: nil,
+                    asOf: workoutDate
                 )
                 baseline.bestRepsAtWeight[completedSet.weight] = newMark
             }
@@ -1381,7 +1541,7 @@ final class ActiveWorkoutViewModel {
             let workingSets = exercise.sets.filter { $0.setType == .working }
             let setPosition = workingSets.firstIndex(where: { $0.id == completedSet.id }) ?? 0
             let prevSet = exercise.previousSets.first?.first(where: { $0.setNumber == completedSet.setNumber })
-            let (tgtW, tgtR, tgtRPE) = Self.perSetTarget(
+            let (_, _, prescribedRPE) = Self.perSetTarget(
                 decision: exercise.progressionTarget,
                 previousSet: prevSet,
                 trainingMode: exercise.trainingMode,
@@ -1390,6 +1550,13 @@ final class ActiveWorkoutViewModel {
                 totalSets: exercise.targetSets,
                 equipment: exercise.equipment
             )
+            // Grade against the set's own GOAL snapshot — what it was actually
+            // asked for, and what's persisted for adherence. Re-deriving it from
+            // the stored target graded a 5/3/1 wave, an eased-back return and
+            // an applied deload against numbers the lifter was never given.
+            let tgtW = completedSet.targetWeight
+            let tgtR = completedSet.targetReps
+            let tgtRPE = completedSet.targetRPE ?? prescribedRPE
             let fb = SetFeedbackEngine.computeFeedback(
                 setId: completedSet.id,
                 actualWeight: completedSet.weight,
@@ -1522,7 +1689,7 @@ final class ActiveWorkoutViewModel {
     /// The book's 40/50/60% ramp for a wave lift. Guidance only.
     func waveWarmups(exerciseIndex: Int) -> [WaveProgression.SetPrescription]? {
         guard let exercise = exercises[safe: exerciseIndex], let context = exercise.waveContext else { return nil }
-        return WaveProgression.warmups(trainingMax: context.trainingMax, equipment: exercise.equipment)
+        return WaveProgression.warmups(trainingMax: context.prescribingMax, equipment: exercise.equipment)
     }
 
     func dismissWarmupSuggestion(exerciseIndex: Int) {
@@ -1715,6 +1882,7 @@ final class ActiveWorkoutViewModel {
             templateName: templateName,
             dayName: dayName,
             startTime: startTime,
+            workoutDate: workoutDate,
             exercises: savedExercises
         )
     }
@@ -1726,6 +1894,7 @@ final class ActiveWorkoutViewModel {
         templateName = state.templateName
         dayName = state.dayName
         startTime = state.startTime
+        workoutDate = state.workoutDate ?? state.startTime
         elapsedSeconds = Int(Date().timeIntervalSince(state.startTime))
 
         exercises = state.exercises.map { saved in

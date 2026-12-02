@@ -82,7 +82,7 @@ struct TemplateDetailView: View {
                 }
             }
         }
-        .alert("Delete Template?", isPresented: $showDeleteConfirmation) {
+        .alert("Delete template?", isPresented: $showDeleteConfirmation) {
             Button("Delete", role: .destructive) {
                 onDelete?()
             }

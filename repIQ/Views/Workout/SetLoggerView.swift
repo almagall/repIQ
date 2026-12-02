@@ -128,7 +128,7 @@ struct SetLoggerView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             }
-            .alert("Delete Set?", isPresented: $showDeleteConfirmation) {
+            .alert("Delete set?", isPresented: $showDeleteConfirmation) {
                 Button("Delete", role: .destructive) {
                     if let index = setToDelete {
                         Task { await viewModel.removeSet(exerciseIndex: exerciseIndex, setIndex: index) }
@@ -253,7 +253,7 @@ struct SetLoggerView: View {
                     .buttonStyle(.plain)
 
                     Button { presentRepsEntry(set) } label: {
-                        Text("× \(set.reps) reps")
+                        Text("× \(set.reps) rep\(set.reps == 1 ? "" : "s")")
                             .font(RQTypography.headline)
                             .foregroundColor(RQColors.textPrimary)
                     }
@@ -393,7 +393,7 @@ struct SetLoggerView: View {
                                  + (step.isAMRAP ? "+" : ""))
                                 .font(RQTypography.numbersSmall)
                                 .foregroundColor(RQColors.textPrimary)
-                            Text("\(Int((step.percent * 100).rounded()))% of TM \(formatWeight(context.trainingMax))"
+                            Text("\(Int((step.percent * (context.sessionLoadFactor ?? 1) * 100).rounded()))% of TM \(formatWeight(context.trainingMax))"
                                  + (step.isAMRAP ? " · AMRAP" : ""))
                                 .font(RQFont.outfit(10))
                                 .foregroundColor(RQColors.textTertiary)
@@ -463,7 +463,7 @@ struct SetLoggerView: View {
         guard set.setType == .working else { return nil }
         let position = workingPosition(of: set, in: exercise)
         return WaveProgression.prescribe(
-            trainingMax: context.trainingMax, waveIndex: context.waveIndex, equipment: exercise.equipment
+            trainingMax: context.prescribingMax, waveIndex: context.waveIndex, equipment: exercise.equipment
         )[safe: position]
     }
 
@@ -533,9 +533,12 @@ struct SetLoggerView: View {
                 .font(RQFont.outfit(10))
                 .foregroundColor(RQColors.textTertiary)
         } else {
+            // Green when the set meets or beats the target on both counts,
+            // amber when it falls short on either.
+            let atOrAbove = weightDelta >= -0.001 && repsDelta >= 0
             Text(deviationText(weightDelta: weightDelta, repsDelta: repsDelta))
                 .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.stateHolding)
+                .foregroundColor(atOrAbove ? RQColors.stateAdvancing : RQColors.stateHolding)
         }
     }
 
@@ -664,7 +667,7 @@ struct SetLoggerView: View {
     private func rpeBlock(set: SetEntry) -> some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("How hard was it?")
+                Text("RPE")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
                 Spacer()
@@ -1001,7 +1004,7 @@ struct SetLoggerView: View {
                 ledgerValueLine(set: set, isAMRAP: step?.isAMRAP == true && !set.isCompleted && set.reps == set.targetReps)
 
                 if let step {
-                    Text("\(Int((step.percent * 100).rounded()))% of TM" + (step.isAMRAP ? " · as many as you can" : ""))
+                    Text("\(Int((step.percent * (exercise.waveContext?.sessionLoadFactor ?? 1) * 100).rounded()))% of TM" + (step.isAMRAP ? " · as many as you can" : ""))
                         .font(RQFont.outfit(10))
                         .foregroundColor(RQColors.textTertiary)
                 }
@@ -1108,11 +1111,21 @@ struct SetLoggerView: View {
     @ViewBuilder
     private func verdictTag(set: SetEntry, previous: WorkoutSet?, isWave: Bool = false) -> some View {
         if set.prType != nil {
-            tagPill("PR", color: RQColors.warning)
+            tagPill("PR", color: RQColors.accentLight)
         } else if isWave, set.setType == .working, set.targetReps > 0 {
             // The wave is the comparison: did the set meet its prescription.
             if set.weight >= set.targetWeight && set.reps >= set.targetReps {
-                tagPill(set.reps > set.targetReps ? "▲ +\(set.reps - set.targetReps)" : "HIT", color: RQColors.stateAdvancing)
+                tagPill(set.reps > set.targetReps ? "▲ +\(set.reps - set.targetReps)" : "Hit", color: RQColors.stateAdvancing)
+            } else {
+                tagPill("▼ Miss", color: RQColors.stateBacking)
+            }
+        } else if let previous, set.setType == .working, set.targetReps > 0,
+                  set.targetWeight > 0, set.targetWeight < previous.weight - WeightUnit.current.fineStep / 2 {
+            // A deliberately lighter prescription (easing back in after time
+            // off, a deload) is judged against what was asked, not against
+            // last time's heavier set — doing exactly the plan isn't a miss.
+            if set.weight >= set.targetWeight && set.reps >= set.targetReps {
+                tagPill("Hit", color: RQColors.stateAdvancing)
             } else {
                 tagPill("▼ Miss", color: RQColors.stateBacking)
             }

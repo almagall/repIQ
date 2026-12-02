@@ -119,7 +119,7 @@ struct WorkoutSummaryView: View {
                 Text(grade.level.displayName)
                     .font(RQFont.outfit(30, .light, relativeTo: .largeTitle))
                     .foregroundColor(RQColors.textPrimary)
-                Text("\(grade.setsExceeded + grade.setsOnTarget) of \(grade.totalGradedSets) sets hit or beat")
+                Text("\(grade.setsExceeded + grade.setsOnTarget) of \(grade.totalGradedSets) set\(grade.totalGradedSets == 1 ? "" : "s") hit or beat")
                     .font(RQTypography.footnote)
                     .foregroundColor(grade.level.color)
                 RQBar(fraction: Double(grade.setsExceeded + grade.setsOnTarget) / Double(grade.totalGradedSets))
@@ -226,8 +226,8 @@ struct WorkoutSummaryView: View {
                     .font(RQTypography.callout)
                     .foregroundColor(RQColors.textPrimary)
                 Text(exercise.topWeight > 0
-                     ? "\(exercise.setsCompleted) sets · top \(formatWeight(exercise.topWeight)) × \(exercise.topReps)"
-                     : "\(exercise.setsCompleted) sets")
+                     ? "\(exercise.setsCompleted) set\(exercise.setsCompleted == 1 ? "" : "s") · top \(formatWeight(exercise.topWeight)) × \(exercise.topReps)"
+                     : "\(exercise.setsCompleted) set\(exercise.setsCompleted == 1 ? "" : "s")")
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textSecondary)
             }

@@ -113,6 +113,23 @@ struct WorkoutService: Sendable {
         return result
     }
 
+    /// The dates of this day's recent completed sessions, newest first —
+    /// enough to tell the lifter's usual rhythm for the day and how long it's
+    /// been. `started_at` is the workout's date; `completed_at` was wrong for
+    /// backdated workouts logged before that was fixed.
+    func fetchRecentSessionDates(userId: UUID, workoutDayId: UUID, limit: Int = 6) async throws -> [Date] {
+        let sessions: [WorkoutSession] = try await supabase.from("workout_sessions")
+            .select()
+            .eq("user_id", value: userId.uuidString)
+            .eq("status", value: "completed")
+            .eq("workout_day_id", value: workoutDayId.uuidString)
+            .order("started_at", ascending: false)
+            .limit(limit)
+            .execute()
+            .value
+        return sessions.map(\.startedAt)
+    }
+
     /// Batch fetch previous sets for multiple exercises (avoids N+1 queries).
     /// Returns a dictionary keyed by exerciseId with arrays of sets from the most recent
     /// completed session for that workout day. When `workoutDayId` is provided, only

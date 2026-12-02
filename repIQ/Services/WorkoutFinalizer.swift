@@ -91,8 +91,8 @@ struct WorkoutFinalizer {
                 rpe: set.rpe,
                 isPR: false,
                 notes: nil,
-                completedAt: pending.workout.startTime,
-                createdAt: pending.workout.startTime
+                completedAt: pending.workout.workoutDate ?? pending.workout.startTime,
+                createdAt: pending.workout.workoutDate ?? pending.workout.startTime
             )
         }
 

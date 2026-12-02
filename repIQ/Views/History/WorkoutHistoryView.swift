@@ -71,6 +71,9 @@ struct WorkoutHistoryView: View {
         .task {
             await loadSessions()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .workoutDataChanged)) { _ in
+            Task { await loadSessions() }
+        }
         .refreshable {
             await loadSessions()
         }

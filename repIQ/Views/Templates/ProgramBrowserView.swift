@@ -83,42 +83,23 @@ struct ProgramBrowserView: View {
             }
         }()
 
-        return Text(category.displayName)
-            .font(RQTypography.label)
-            .foregroundColor(color)
-            .padding(.horizontal, RQSpacing.sm)
-            .padding(.vertical, RQSpacing.xxs)
-            .overlay(
-                RoundedRectangle(cornerRadius: RQRadius.small)
-                    .stroke(color.opacity(0.5), lineWidth: 1)
-            )
+        return RQTag(text: category.displayName, tint: color)
     }
 
     private func difficultyBadge(_ difficulty: ProgramDifficulty) -> some View {
-        Text(difficulty.displayName)
-            .font(RQTypography.label)
-            .foregroundColor(RQColors.textTertiary)
-            .padding(.horizontal, RQSpacing.sm)
-            .padding(.vertical, RQSpacing.xxs)
-            .overlay(
-                RoundedRectangle(cornerRadius: RQRadius.small)
-                    .stroke(RQColors.hairline, lineWidth: 1)
-            )
+        RQTag(text: difficulty.displayName, tint: RQColors.textSecondary)
     }
 
     private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(RQTypography.label)
-                .foregroundColor(isSelected ? RQColors.background : RQColors.textSecondary)
-                .padding(.horizontal, RQSpacing.md)
+                .font(RQTypography.subheadline)
+                .foregroundColor(isSelected ? RQColors.accentInk : RQColors.textSecondary)
+                .padding(.horizontal, RQSpacing.lg)
                 .padding(.vertical, RQSpacing.sm)
-                .background(isSelected ? RQColors.accent : Color.clear)
-                .cornerRadius(RQRadius.small)
-                .overlay(
-                    RoundedRectangle(cornerRadius: RQRadius.small)
-                        .stroke(isSelected ? RQColors.accent : RQColors.hairline, lineWidth: 1)
-                )
+                .background(Capsule().fill(isSelected ? RQColors.accent.opacity(0.16) : RQColors.glassFill))
+                .overlay(Capsule().strokeBorder(isSelected ? RQColors.accent.opacity(0.45) : RQColors.glassStroke, lineWidth: 1))
         }
+        .buttonStyle(.plain)
     }
 }

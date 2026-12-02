@@ -6,14 +6,14 @@ import SwiftUI
 /// glass, which fights the screen gradient.
 struct RQTabBar: View {
     enum Tab: Int, CaseIterable {
-        case home, progress, history, you
+        case home, progress, history, settings
 
         var title: String {
             switch self {
             case .home: return "Home"
             case .progress: return "Progress"
             case .history: return "History"
-            case .you: return "You"
+            case .settings: return "Settings"
             }
         }
 
@@ -22,7 +22,7 @@ struct RQTabBar: View {
             case .home: return "house"
             case .progress: return "chart.line.uptrend.xyaxis"
             case .history: return "clock.arrow.circlepath"
-            case .you: return "person"
+            case .settings: return "gearshape"
             }
         }
     }
@@ -39,7 +39,7 @@ struct RQTabBar: View {
             tabButton(.progress)
             startButton
             tabButton(.history)
-            tabButton(.you)
+            tabButton(.settings)
         }
         .padding(.top, 8)
         .padding(.bottom, 2)

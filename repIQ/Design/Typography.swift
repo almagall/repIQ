@@ -76,14 +76,15 @@ extension View {
     /// SwiftUI's `Font` cannot carry tracking, so the pair has to travel as a
     /// modifier rather than a single token.
     func rqLabel() -> some View {
-        font(RQTypography.label).tracking(RQTypography.labelTracking)
+        // No letter-spacing: tracked small labels were one of the
+        // "generated UI" tells the redesign removed.
+        font(RQTypography.label)
     }
 
     /// Sheet-layout section header. Uppercased at the call site so the string
     /// stays readable in code.
     func rqSheetLabel() -> some View {
         font(RQTypography.sheetLabel)
-            .tracking(RQTypography.sheetLabelTracking)
     }
 
     /// Display figure: tightened tracking plus tabular digits, which together

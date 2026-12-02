@@ -201,6 +201,8 @@ final class SyncOutbox {
                 self?.replaceFinalization(entryId: entry.id, with: checkpoint)
             }
             finalizationResults[pending.sessionId] = result
+            // Progress, Home and History read what the finalization wrote.
+            NotificationCenter.default.post(name: .workoutDataChanged, object: nil)
         }
     }
 
@@ -316,4 +318,11 @@ struct TrainingMaxDraft: Codable, Sendable {
     let source: TrainingMax.Source
     /// Latest row wins, so a TM queued offline keeps the time it was set.
     let createdAt: Date
+}
+
+
+extension Notification.Name {
+    /// A workout's sets, targets and progression rows reached the server.
+    /// Screens that summarise training reload on it.
+    static let workoutDataChanged = Notification.Name("repIQ.workoutDataChanged")
 }

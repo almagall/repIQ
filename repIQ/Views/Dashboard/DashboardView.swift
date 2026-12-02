@@ -58,6 +58,9 @@ struct DashboardView: View {
                 await goalViewModel.loadGoals()
                 await templateListViewModel.loadTemplates()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .workoutDataChanged)) { _ in
+                Task { await viewModel.loadDashboard() }
+            }
             .refreshable {
                 await viewModel.loadDashboard()
                 await goalViewModel.loadGoals()
@@ -66,7 +69,7 @@ struct DashboardView: View {
             .sheet(isPresented: $showTemplatePicker) {
                 templatePickerSheet
             }
-            .confirmationDialog("New Template", isPresented: $showNewTemplateOptions, titleVisibility: .visible) {
+            .confirmationDialog("New template", isPresented: $showNewTemplateOptions, titleVisibility: .visible) {
                 Button("Custom template") {
                     showCreateTemplate = true
                 }

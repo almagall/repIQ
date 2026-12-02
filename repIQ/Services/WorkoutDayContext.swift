@@ -21,6 +21,9 @@ struct WorkoutDayContext: Codable {
     /// before a switch is discarded rather than prescribing 100 "kg" that
     /// were pounds.
     var weightUnit: WeightUnit? = .current
+    /// This day's recent completed sessions, newest first, for `TimeAway`.
+    /// Optional so contexts cached before it existed still decode.
+    var recentSessionDates: [Date]?
 
     static let empty = WorkoutDayContext()
 }
@@ -46,7 +49,9 @@ struct WorkoutDayContextLoader {
         async let targetsTask = progressionService.fetchLatestTargets(
             userId: userId, exerciseIds: exerciseIds, workoutDayId: day.id
         )
+        async let datesTask = workoutService.fetchRecentSessionDates(userId: userId, workoutDayId: day.id)
         context.previousSets = try await previousTask
+        context.recentSessionDates = try? await datesTask
         if let targets = try? await targetsTask {
             context.targets = targets
         } else {
