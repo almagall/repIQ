@@ -27,9 +27,8 @@ struct CreateCustomExerciseView: View {
                 VStack(spacing: RQSpacing.xl) {
                     // Name
                     VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                        Text("EXERCISE NAME")
+                        Text("Exercise name")
                             .font(RQTypography.label)
-                            .tracking(1)
                             .foregroundColor(RQColors.textSecondary)
 
                         TextField("e.g. Chest Press Machine", text: $name)
@@ -43,9 +42,8 @@ struct CreateCustomExerciseView: View {
 
                     // Muscle Group
                     VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                        Text("MUSCLE GROUP")
+                        Text("Muscle group")
                             .font(RQTypography.label)
-                            .tracking(1)
                             .foregroundColor(RQColors.textSecondary)
 
                         muscleGroupPicker
@@ -53,9 +51,8 @@ struct CreateCustomExerciseView: View {
 
                     // Equipment
                     VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                        Text("EQUIPMENT")
+                        Text("Equipment")
                             .font(RQTypography.label)
-                            .tracking(1)
                             .foregroundColor(RQColors.textSecondary)
 
                         equipmentPicker
@@ -65,7 +62,7 @@ struct CreateCustomExerciseView: View {
                     RQCard {
                         HStack {
                             VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                                Text("Compound Exercise")
+                                Text("Compound exercise")
                                     .font(RQTypography.body)
                                     .foregroundColor(RQColors.textPrimary)
                                 Text("Uses multiple joints and muscle groups")
@@ -81,9 +78,8 @@ struct CreateCustomExerciseView: View {
 
                     // Notes
                     VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                        Text("NOTES (OPTIONAL)")
+                        Text("Notes (optional)")
                             .font(RQTypography.label)
-                            .tracking(1)
                             .foregroundColor(RQColors.textSecondary)
 
                         TextEditor(text: $notes)
@@ -112,7 +108,7 @@ struct CreateCustomExerciseView: View {
                                     .progressViewStyle(CircularProgressViewStyle(tint: RQColors.background))
                                     .scaleEffect(0.8)
                             }
-                            Text("Create Exercise")
+                            Text("Create exercise")
                                 .font(RQTypography.headline)
                         }
                         .frame(maxWidth: .infinity)
@@ -127,8 +123,8 @@ struct CreateCustomExerciseView: View {
                 .padding(.top, RQSpacing.lg)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
-            .navigationTitle("Custom Exercise")
+            .rqScreenBackground()
+            .navigationTitle("Custom exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -154,7 +150,6 @@ struct CreateCustomExerciseView: View {
                 } label: {
                     Text(group.displayName)
                         .font(RQTypography.label)
-                        .tracking(0.5)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, RQSpacing.sm)
                         .foregroundColor(selectedMuscleGroup == group ? RQColors.background : RQColors.textSecondary)
@@ -183,7 +178,6 @@ struct CreateCustomExerciseView: View {
                 } label: {
                     Text(equip.displayName)
                         .font(RQTypography.label)
-                        .tracking(0.5)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, RQSpacing.sm)
                         .foregroundColor(selectedEquipment == equip ? RQColors.background : RQColors.textSecondary)

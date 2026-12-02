@@ -47,7 +47,6 @@ struct PRCelebrationView: View {
                 VStack(spacing: RQSpacing.xxs) {
                     Text("NEW")
                         .font(RQTypography.label)
-                        .tracking(1.5)
                         .foregroundColor(RQColors.success)
                     Text(celebration.newValue)
                         .font(RQTypography.numbers)
@@ -74,9 +73,8 @@ struct PRCelebrationView: View {
 
                 // Previous PR
                 VStack(spacing: RQSpacing.xxs) {
-                    Text("PREVIOUS")
+                    Text("Previous")
                         .font(RQTypography.label)
-                        .tracking(1.5)
                         .foregroundColor(RQColors.textTertiary)
                     Text(celebration.previousValue)
                         .font(RQTypography.numbersSmall)
@@ -109,7 +107,7 @@ struct PRCelebrationView: View {
             }
         }
         .padding(RQSpacing.xl)
-        .background(RQColors.background)
+        .rqScreenBackground()
         .cornerRadius(RQRadius.extraLarge)
         .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
         .padding(.horizontal, RQSpacing.xl)

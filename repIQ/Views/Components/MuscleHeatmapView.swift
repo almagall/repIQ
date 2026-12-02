@@ -81,10 +81,8 @@ struct MuscleHeatmapView: View {
         Group {
             if !activeMuscles.isEmpty {
                 VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                    Text("Muscles Trained")
+                    Text("Muscles trained")
                         .font(RQTypography.label)
-                        .textCase(.uppercase)
-                        .tracking(1.5)
                         .foregroundColor(RQColors.textSecondary)
 
                     FlowLayout(spacing: RQSpacing.xs) {
@@ -94,7 +92,7 @@ struct MuscleHeatmapView: View {
                                     .fill(colorForMuscle(item.name.lowercased()))
                                     .frame(width: 8, height: 8)
                                 Text("\(item.name) (\(item.sets))")
-                                    .font(.system(size: 11))
+                                    .font(RQTypography.caption)
                                     .foregroundColor(RQColors.textSecondary)
                             }
                             .padding(.horizontal, 8)
@@ -109,6 +107,8 @@ struct MuscleHeatmapView: View {
     }
 
     private func colorForMuscle(_ name: String) -> Color {
-        RQColors.muscleGroupColors[name] ?? RQColors.accent
+        // One accent for every muscle: the chip names the muscle, so a
+        // per-muscle rainbow only added noise.
+        RQColors.accentLight
     }
 }

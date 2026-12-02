@@ -1,65 +1,74 @@
 import SwiftUI
 
+/// Outfit, bundled in four static weights (Resources/Fonts, SIL OFL). Every
+/// size scales with the user's text-size setting via `relativeTo`.
+enum RQFont {
+    enum Weight: String {
+        case light = "Outfit-Light"
+        case regular = "Outfit-Regular"
+        case medium = "Outfit-Medium"
+        case semibold = "Outfit-SemiBold"
+    }
+
+    static func outfit(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        .custom(weight.rawValue, size: size, relativeTo: style)
+    }
+}
+
 enum RQTypography {
-    // Titles - monospaced for industrial/technical feel
-    static let largeTitle = Font.system(size: 32, weight: .bold, design: .monospaced)
-    static let title1 = Font.system(size: 26, weight: .bold, design: .monospaced)
-    static let title2 = Font.system(size: 20, weight: .semibold, design: .monospaced)
-    static let title3 = Font.system(size: 18, weight: .semibold, design: .monospaced)
+    // Titles. Medium weight, not bold: Outfit's geometry carries hierarchy
+    // through size, and heavy weights make it look like a poster.
+    static let largeTitle = RQFont.outfit(30, .medium, relativeTo: .largeTitle)
+    static let title1 = RQFont.outfit(24, .medium, relativeTo: .title)
+    static let title2 = RQFont.outfit(20, .medium, relativeTo: .title2)
+    static let title3 = RQFont.outfit(17, .medium, relativeTo: .title3)
 
-    // Body - proportional for readability
-    static let headline = Font.system(size: 16, weight: .semibold)
-    static let body = Font.system(size: 15, weight: .regular)
-    static let callout = Font.system(size: 14, weight: .regular)
-    static let subheadline = Font.system(size: 13, weight: .regular)
-    static let footnote = Font.system(size: 12, weight: .regular)
-    static let caption = Font.system(size: 11, weight: .medium)
+    // Body
+    static let headline = RQFont.outfit(16, .medium, relativeTo: .headline)
+    static let body = RQFont.outfit(15, .regular, relativeTo: .body)
+    static let callout = RQFont.outfit(14, .regular, relativeTo: .callout)
+    static let subheadline = RQFont.outfit(13, .regular, relativeTo: .subheadline)
+    static let footnote = RQFont.outfit(12, .regular, relativeTo: .footnote)
+    static let caption = RQFont.outfit(11, .regular, relativeTo: .caption)
 
-    // Monospaced for numbers (weight, reps, RPE)
-    static let numbers = Font.system(size: 22, weight: .bold, design: .monospaced)
-    static let numbersSmall = Font.system(size: 15, weight: .semibold, design: .monospaced)
+    // Numbers — weights, reps, RPE. Pair with `.monospacedDigit()` so figures
+    // hold their column as they change.
+    static let numbers = RQFont.outfit(22, .regular, relativeTo: .title2)
+    static let numbersSmall = RQFont.outfit(15, .medium, relativeTo: .body)
+    static let statValue = RQFont.outfit(15, .regular, relativeTo: .body)
 
-    // Big target display - monospaced for TE feel
-    static let targetWeight = Font.system(size: 44, weight: .heavy, design: .monospaced)
+    // Display numerals are Light: at 40pt and up a thin weight is what reads
+    // as premium; heavy display digits read as a scoreboard.
+    static let targetWeight = RQFont.outfit(44, .light, relativeTo: .largeTitle)
+    /// The set prescription, read at rack distance mid-set. One per screen.
+    static let poster = RQFont.outfit(64, .light, relativeTo: .largeTitle)
+    /// The progression answer on Home and Progress. One per screen.
+    static let hero = RQFont.outfit(46, .light, relativeTo: .largeTitle)
 
-    // The set prescription, read at rack distance mid-set. One per screen.
-    static let poster = Font.system(size: 76, weight: .heavy, design: .monospaced)
+    static let button = RQFont.outfit(15, .medium, relativeTo: .body)
+    static let tag = RQFont.outfit(10, .medium, relativeTo: .caption2)
 
-    // The progression answer on Home and Progress. One per screen.
-    static let hero = Font.system(size: 52, weight: .heavy, design: .monospaced)
+    /// Section label. Sentence case at the call site is preferred now; screens
+    /// not yet redesigned still uppercase it, so the tracking stays modest.
+    static let label = RQFont.outfit(11, .medium, relativeTo: .caption)
+    static let labelTracking: CGFloat = 0.6
 
-    // Technical label - uppercase section headers. Pair with labelTracking;
-    // prefer the rqLabel() modifier so the two never drift apart.
-    static let label = Font.system(size: 10, weight: .semibold, design: .monospaced)
+    // MARK: - Tide (Progress tab) — same family, kept as named tokens so the
+    // existing call sites keep working.
 
-    /// 0.2em at 10pt. Uppercase monospace set solid reads as a rendering bug.
-    static let labelTracking: CGFloat = 2
+    static let figureXL = RQFont.outfit(52, .light, relativeTo: .largeTitle)
+    static let figureL = RQFont.outfit(32, .light, relativeTo: .largeTitle)
+    static let figureM = RQFont.outfit(20, .regular, relativeTo: .title3)
 
-    // MARK: - Tide
-    //
-    // Proportional, not monospaced. The sheet layout leans on weight and size
-    // contrast rather than the technical voice the sharp screens use, so these
-    // are deliberately a separate ramp — mixing the two on one screen is what
-    // made earlier drafts feel assembled rather than designed.
-    //
-    // Big figures pair with `.monospacedDigit()` at the call site so digits
-    // hold their column when data refreshes, and with `figureTracking`, since
-    // large type set at default spacing always looks loose.
+    static let sheetTitle = RQFont.outfit(16, .medium, relativeTo: .headline)
+    static let sheetBody = RQFont.outfit(13, .regular, relativeTo: .subheadline)
+    static let sheetCaption = RQFont.outfit(11, .regular, relativeTo: .caption)
 
-    static let figureXL = Font.system(size: 56, weight: .heavy)
-    static let figureL = Font.system(size: 34, weight: .heavy)
-    static let figureM = Font.system(size: 20, weight: .heavy)
+    static let sheetLabel = RQFont.outfit(11, .medium, relativeTo: .caption)
+    static let sheetLabelTracking: CGFloat = 0.4
 
-    static let sheetTitle = Font.system(size: 16, weight: .heavy)
-    static let sheetBody = Font.system(size: 13, weight: .medium)
-    static let sheetCaption = Font.system(size: 11, weight: .medium)
-
-    /// Small caps-style section header for the sheet layout.
-    static let sheetLabel = Font.system(size: 10, weight: .bold)
-    static let sheetLabelTracking: CGFloat = 1.1
-
-    /// −0.04em at display sizes. Large numerals set solid read as gappy.
-    static let figureTracking: CGFloat = -2
+    /// Large light numerals want slightly tighter spacing.
+    static let figureTracking: CGFloat = -1
 }
 
 extension View {
@@ -75,15 +84,16 @@ extension View {
     func rqSheetLabel() -> some View {
         font(RQTypography.sheetLabel)
             .tracking(RQTypography.sheetLabelTracking)
-            .textCase(.uppercase)
     }
 
     /// Display figure: tightened tracking plus tabular digits, which together
     /// are the difference between a number that looks set and one that looks
     /// typed.
+    // No .monospacedDigit(): Outfit's tabular "1" has a slab foot that reads
+    // as a typewriter face at display size. Static figures don't need
+    // fixed-width digits; only ticking ones (timers) do.
     func rqFigure(_ font: Font) -> some View {
         self.font(font)
             .tracking(RQTypography.figureTracking)
-            .monospacedDigit()
     }
 }

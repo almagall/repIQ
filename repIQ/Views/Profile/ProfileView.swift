@@ -21,60 +21,35 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: RQSpacing.lg) {
-                    // Profile Header
-                    RQCard {
-                        HStack(spacing: RQSpacing.lg) {
-                            Circle()
-                                .fill(RQColors.accent.opacity(0.2))
-                                .frame(width: 60, height: 60)
-                                .overlay(
-                                    Image(systemName: "person.fill")
-                                        .font(.system(size: 24))
-                                        .foregroundColor(RQColors.accent)
-                                )
-
-                            VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                                if let username = viewModel.profile?.username, !username.isEmpty {
-                                    Text(username)
-                                        .font(RQTypography.headline)
-                                        .foregroundColor(RQColors.textPrimary)
-                                } else {
-                                    Text("User")
-                                        .font(RQTypography.headline)
-                                        .foregroundColor(RQColors.textPrimary)
-                                }
-
-                                if let gym = gymName, !gym.isEmpty {
-                                    HStack(spacing: RQSpacing.xs) {
-                                        Image(systemName: "building.2.fill")
-                                            .font(.system(size: 10))
-                                            .foregroundColor(RQColors.textPrimary)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(gym)
-                                                .font(RQTypography.caption)
-                                                .foregroundColor(RQColors.textPrimary)
-                                            if let address = gymAddress, !address.isEmpty {
-                                                Text(address)
-                                                    .font(.system(size: 10))
-                                                    .foregroundColor(RQColors.textPrimary)
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                    }
-                                }
+                    // Profile header
+                    HStack(spacing: RQSpacing.md) {
+                        Text(initials)
+                            .font(RQFont.outfit(18, .medium))
+                            .foregroundColor(RQColors.onAccent)
+                            .frame(width: 56, height: 56)
+                            .background(Circle().fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                            .rqGlow(radius: 10, opacity: 0.35)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(displayName)
+                                .font(RQTypography.title2)
+                                .foregroundColor(RQColors.textPrimary)
+                            if let gym = gymName, !gym.isEmpty {
+                                Text([gym, gymAddress].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(RQTypography.caption)
+                                    .foregroundColor(RQColors.textSecondary)
+                                    .lineLimit(1)
                             }
-                            Spacer()
                         }
+                        Spacer()
                     }
+                    .padding(.top, RQSpacing.sm)
 
                     // Settings Section
                     RQCard {
                         VStack(alignment: .leading, spacing: RQSpacing.lg) {
                             Text("Settings")
-                                .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
-                                .foregroundColor(RQColors.textSecondary)
+                                .font(RQTypography.headline)
+                                .foregroundColor(RQColors.textPrimary)
 
                             // Weight Unit
                             Button {
@@ -82,12 +57,12 @@ struct ProfileView: View {
                             } label: {
                                 settingsRow(
                                     icon: "scalemass",
-                                    title: "Weight Unit",
+                                    title: "Weight unit",
                                     value: viewModel.profile?.safeWeightUnit.displayName ?? "lbs"
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Available Weights — plates, bar, dumbbell step
                             NavigationLink {
@@ -95,12 +70,12 @@ struct ProfileView: View {
                             } label: {
                                 settingsRow(
                                     icon: "circle.grid.2x1",
-                                    title: "Available Weights",
+                                    title: "Available weights",
                                     value: availableWeightsSummary
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Rest Timer
                             Button {
@@ -108,22 +83,19 @@ struct ProfileView: View {
                             } label: {
                                 settingsRow(
                                     icon: "timer",
-                                    title: "Default Rest Timer",
+                                    title: "Default rest timer",
                                     value: "\(viewModel.profile?.restTimerDefault ?? 90)s"
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Smart Rest Timer
                             Toggle(isOn: $smartRestTimerEnabled) {
-                                HStack {
-                                    Image(systemName: "bolt.heart")
-                                        .font(.system(size: 16))
-                                        .foregroundColor(RQColors.accent)
-                                        .frame(width: 24)
+                                HStack(spacing: RQSpacing.md) {
+                                    RQIconBadge(systemName: "bolt.heart", size: 30)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Smart Rest Timer")
+                                        Text("Smart rest timer")
                                             .font(RQTypography.body)
                                             .foregroundColor(RQColors.textPrimary)
                                         Text("Adds rest after hard sets, trims it after easy ones")
@@ -135,7 +107,7 @@ struct ProfileView: View {
                             }
                             .tint(RQColors.accent)
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Body & Health
                             NavigationLink {
@@ -143,12 +115,12 @@ struct ProfileView: View {
                             } label: {
                                 settingsRow(
                                     icon: "figure",
-                                    title: "Body & Health",
+                                    title: "Body and health",
                                     value: bodyProfileSummary
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Notifications
                             NavigationLink {
@@ -161,7 +133,7 @@ struct ProfileView: View {
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Privacy
                             NavigationLink {
@@ -174,7 +146,7 @@ struct ProfileView: View {
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // My Gym
                             NavigationLink {
@@ -182,12 +154,12 @@ struct ProfileView: View {
                             } label: {
                                 settingsRow(
                                     icon: "building.2",
-                                    title: "My Gym",
+                                    title: "My gym",
                                     value: ""
                                 )
                             }
 
-                            Divider().background(RQColors.surfaceTertiary)
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                             // Account
                             NavigationLink {
@@ -203,7 +175,7 @@ struct ProfileView: View {
                     }
 
                     // Sign Out
-                    RQButton(title: "Sign Out", style: .destructive) {
+                    RQButton(title: "Sign out", style: .destructive) {
                         showSignOutConfirmation = true
                     }
                     .padding(.top, RQSpacing.lg)
@@ -212,7 +184,7 @@ struct ProfileView: View {
                         isPresented: $showSignOutConfirmation,
                         titleVisibility: .visible
                     ) {
-                        Button("Sign Out", role: .destructive) {
+                        Button("Sign out", role: .destructive) {
                             Task { await viewModel.signOut() }
                         }
                         Button("Cancel", role: .cancel) {}
@@ -222,8 +194,9 @@ struct ProfileView: View {
                 .padding(.top, RQSpacing.lg)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(RQColors.background)
-            .navigationTitle("Profile")
+            .rqScreenBackground()
+            .navigationTitle("You")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .task {
                 await viewModel.loadProfile()
@@ -248,7 +221,7 @@ struct ProfileView: View {
                     gymAddress = fields?.gymAddress
                 }
             }
-            .confirmationDialog("Weight Unit", isPresented: $showWeightUnitPicker) {
+            .confirmationDialog("Weight unit", isPresented: $showWeightUnitPicker) {
                 ForEach(WeightUnit.allCases, id: \.self) { unit in
                     if unit != viewModel.profile?.safeWeightUnit {
                         Button(unit.displayName) { pendingUnit = unit }
@@ -323,25 +296,30 @@ struct ProfileView: View {
     }
 
     private func settingsRow(icon: String, title: String, value: String) -> some View {
-        HStack {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundColor(RQColors.accent)
-                .frame(width: 24)
-
+        HStack(spacing: RQSpacing.md) {
+            RQIconBadge(systemName: icon, size: 30)
             Text(title)
                 .font(RQTypography.body)
                 .foregroundColor(RQColors.textPrimary)
-
             Spacer()
-
             Text(value)
-                .font(RQTypography.body)
+                .font(RQTypography.footnote)
                 .foregroundColor(RQColors.textSecondary)
-
             Image(systemName: "chevron.right")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(RQColors.textTertiary)
         }
+        .contentShape(Rectangle())
     }
+
+    private var displayName: String {
+        if let username = viewModel.profile?.username, !username.isEmpty { return username }
+        return "You"
+    }
+
+    private var initials: String {
+        let letters = displayName.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
+    }
+
 }

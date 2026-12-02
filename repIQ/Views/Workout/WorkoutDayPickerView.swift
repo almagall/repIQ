@@ -25,7 +25,7 @@ struct WorkoutDayPickerView: View {
                 RQCard {
                     HStack {
                         VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                            Text("Workout Date")
+                            Text("Workout date")
                                 .font(RQTypography.caption)
                                 .foregroundColor(RQColors.textSecondary)
                             if Calendar.current.isDateInToday(workoutDate) {
@@ -62,8 +62,8 @@ struct WorkoutDayPickerView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
-        .navigationTitle("Choose Day")
+        .rqScreenBackground()
+        .navigationTitle("Choose day")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
     }

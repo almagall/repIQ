@@ -18,7 +18,7 @@ struct QuickStartCard: View {
                     Spacer()
                 }
 
-                RQButton(title: "Start Workout") {
+                RQButton(title: "Start workout") {
                     onStartWorkout()
                 }
             }

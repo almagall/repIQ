@@ -27,11 +27,12 @@ struct ProgressTabView: View {
             ScrollView {
                 content
                     .padding(.horizontal, RQSpacing.screenHorizontal)
-                    .padding(.top, RQSpacing.lg)
+                    .padding(.top, RQSpacing.sm)
                     .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle("Progress")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationDestination(isPresented: $showRepSheet) {
                 RepSheetView()
@@ -72,6 +73,9 @@ struct ProgressTabView: View {
                     presentation: viewModel.presentation,
                     coaching: viewModel.coachingLine
                 )
+
+                // 1b. The long view: estimated max for a top lift over time.
+                StrengthChartCard()
 
                 // 2. Last month's recap, while it's still news.
                 if viewModel.hasUnreadRepSheet {
@@ -180,10 +184,7 @@ struct ProgressTabView: View {
                         .foregroundColor(RQColors.textTertiary)
                 }
                 Spacer(minLength: 0)
-                Text("NEW")
-                    .font(RQTypography.sheetLabel)
-                    .tracking(RQTypography.sheetLabelTracking)
-                    .foregroundColor(RQColors.accent)
+                RQTag(text: "New")
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundColor(RQColors.textTertiary)

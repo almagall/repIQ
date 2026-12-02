@@ -52,7 +52,7 @@ struct WorkoutMiniBar: View {
                             .lineLimit(1)
                     } else {
                         Text(viewModel.elapsedDisplay)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(RQFont.outfit(11, .regular)).monospacedDigit()
                             .foregroundColor(RQColors.textTertiary)
                     }
                 }
@@ -64,7 +64,7 @@ struct WorkoutMiniBar: View {
                         Image(systemName: "timer")
                             .font(.system(size: 11, weight: .bold))
                         Text(restTimerLabel)
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(RQFont.outfit(13, .semibold)).monospacedDigit()
                             .monospacedDigit()
                     }
                     .foregroundColor(restIsEndingSoon ? RQColors.warning : RQColors.accent)
@@ -85,7 +85,7 @@ struct WorkoutMiniBar: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color(red: 0.08, green: 0.08, blue: 0.10))
+                    .fill(RQColors.tabBar)
                     .shadow(color: .black.opacity(0.6), radius: 16, x: 0, y: 6)
                     .overlay(
                         RoundedRectangle(cornerRadius: 28, style: .continuous)

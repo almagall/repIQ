@@ -31,9 +31,11 @@ RootView (AppState)
  ├─ AuthView                        if !isAuthenticated
  ├─ OnboardingView                  if needsOnboarding
  └─ MainTabView                     authenticated + onboarded
-     ├─ Tab 0  DashboardView        (Home)
-     ├─ Tab 1  ProgressTabView      (Progress)
-     └─ Tab 2  ProfileView          (Profile)
+     ├─ Home      DashboardView
+     ├─ Progress  ProgressTabView
+     ├─ (+)       StartWorkoutSheet — or resumes the running workout
+     ├─ History   WorkoutHistoryView
+     └─ You       ProfileView
 
 WorkoutCoordinator (hoisted to RootView, env-injected)
  ├─ owns ActiveWorkoutViewModel
@@ -42,7 +44,7 @@ WorkoutCoordinator (hoisted to RootView, env-injected)
  └─ drives the fullScreenCover binding in MainTabView for the workout overlay
 ```
 
-- **Three tabs.** Home, Progress, Profile. (There was a 4th "Social" tab; removed for v1.)
+- **Four tabs and a start button** in a custom `RQTabBar`: Home, Progress, +, History, You. (A 4th "Social" tab was removed for v1; History became a tab in the Dec 2026 redesign.)
 - **Observation:** Swift's `@Observable` macro everywhere — *not* `ObservableObject`. Bindings via `@Bindable`.
 - **State of truth:** `WorkoutCoordinator` owns the in-flight `ActiveWorkoutViewModel`. SwiftUI `@State` is for view-only ephemeral UI state.
 - **Navigation:** Each tab is its own `NavigationStack`. The active workout is presented via `fullScreenCover` whose binding is custom — dismissing it minimizes (preserves VM) instead of tearing down. See `MainTabView.expandedBinding`.
@@ -180,7 +182,7 @@ Critical to keep in your head when touching anything that writes data.
 - Things defined in pounds convert explicitly: strength-standard ratios are unit-free (bodyweight in the user's unit via `fromKilograms`), the Volume Hammer threshold uses `toPounds`. Body weight stays in kg (`profiles.body_weight_kg`).
 - The ledger's BEAT/MATCH/MISS treats weights within half a fine step as the same load, so the first session after a switch doesn't read 70 kg vs 70.31 kg as a miss.
 - **Available weights (Profile → Available Weights)** — `EquipmentSettings`, saved to `profiles.equipment_settings` (JSONB, `20261201_equipment_settings.sql`) and mirrored in UserDefaults like the unit; kept per unit. Enabled plates, bar weight and dumbbell step. **Every prescribed weight rounds through `WeightUnit.loadGrid(for: equipment)`**, never plain multiples of an increment from zero: barbell/smith = `bar + n × (2 × smallest plate)` (no 2.5 lb plates → 45, 55, 65 …; 150 is not loadable), dumbbells = the rack step, cables/machines/other = 5 lb / 2.5 kg. Below the bar weight a barbell lift is a fixed bar or EZ bar and rounds from zero (a 25 lb curl must not jump to 45). `LoadGrid.nearest` breaks exact ties downward — a prescription never rounds heavier on a coin flip. Jump *amounts* (the engine's 5% cap) are whole increments, not grid points. 5/3/1 cycle bumps stay at book values (5/10 lb, 2.5/5 kg) — the TM is never loaded, only its percentages, which are rounded to the grid. Logger steppers are one and two grid steps (`stepperSteps`). `PlateCalculator` solves exactly (fewest plates, coin-change in quarter units): greedy fails once plates have gaps (50/side from 45/35/25/10 is 25+25).
-- Not yet unit-aware: onboarding (body weight input and goal presets are lb; new users start in lb and can switch).
+- **Onboarding asks the unit** on its first step (defaulting from the phone's region). Goal presets are round numbers in that unit (225 lb ↔ 100 kg, both "two plates"), the body step takes cm/kg or in/lb, and finishing calls `switch_weight_unit` before writing the goal (a no-op when it already matches).
 
 ## Database migrations
 
@@ -447,53 +449,42 @@ The `expandedBinding` in `MainTabView` is custom: its `set` calls `coordinator.m
 
 ## Design system
 
-`repIQ/Design/Theme.swift` and `Typography.swift`. Always use these tokens — never raw color hex or pixel values in views.
+`repIQ/Design/Theme.swift`, `Typography.swift` and `Glass.swift`. Always use these tokens and components — never raw hex, system fonts or ad-hoc card chrome in views. (Redesigned Dec 2026, replacing the monospaced "Tide"/sharp-card look, which read as generated UI.)
+
+### Look
+
+- **Screens** sit on `RQScreenBackground` (`.rqScreenBackground()`): repIQ blue (`backgroundTop` #0B2740) falling into near-black. The light is what gives the cards depth.
+- **Cards are glass** (`.rqGlass(radius:highlighted:)`): white 4% fill, 1px white-7% edge, 18–24pt continuous corners. `highlighted: true` (accent tint + accent edge) for the one card that matters most on a screen — a PR, the up-next workout, the live set. `RQCard` and the old `.rqSheet` both render as glass now.
+- **Glow only on accent elements** (`.rqGlow`): rings, the primary button, chart lines, trained-day cells. Nothing else glows.
+- **Primary action**: `RQPrimaryButtonStyle` (`.buttonStyle(.rqPrimary)` / `.rqPrimaryCompact`) — `accentDeep → accentLight` gradient capsule with glow, `onAccent` text. One per screen. Secondary: `.rqOutline` (outlined capsule). `RQButton` follows the same styles.
+- **Labels are sentence case.** No uppercase + letter-spaced labels and no monospaced text anywhere — both were the main "AI-generated" tells. (`rqLabel()` / `rqSheetLabel()` no longer uppercase.) The Rep Sheet deck (`Views/Social/Wrapped`) deliberately keeps its own spec-card look.
+- **Navigation**: custom `RQTabBar` (Home, Progress, raised gradient "+", History, You) over a hidden system `TabView`, which still preserves each tab's state. "+" opens `StartWorkoutSheet` (up-next day first, via `UpNext.pick`) or resumes a running workout. Screens that need a bespoke top bar (workout, summary, Home) hide the nav bar and draw a header — iOS 26 wraps toolbar items in its own glass capsules. Every other screen uses an **inline** nav title: iOS 26 ignores `UINavigationBarAppearance.largeTitleTextAttributes` from SwiftUI, so a large title renders in system bold instead of Outfit.
 
 ### Colors (`RQColors`)
 
-- **Accent**: `accent` (#00AAFF electric blue), `accentLight`, `accentDark`
-- **Backgrounds — the "Tide" ramp** (Aug 2026): `background` (#080C11), `surfacePrimary` (#0E161E), `surfaceSecondary` (#12202C), `surfaceTertiary` (#1A2A38). Neutrals pulled toward the accent's hue as **flat tints, never gradients**. The four values sit in a narrow lightness band on purpose — depth comes from small consistent steps plus a shadow, and wide jumps between surfaces look cheap.
-- **Structure**: `hairline` (#16232F) — the 1px rules. Not part of the text ramp; a border is not disabled text. `edgeHighlight` is the tinted inset highlight along a raised sheet's upper lip.
-- **Text**: `textPrimary` (white), `textSecondary` (#8FA5BA), `textTertiary` (#5E7488) — same hue bias as the surfaces.
+- **Accent**: `accent` #00AAFF (flat — glows, marks), `accentDeep` #0A8BFF → `accentLight` #38C8FF (gradient), `accentInk` #7FD4FF (text on accent tints), `onAccent` #03121F (text on the gradient).
+- **Backgrounds**: `backgroundTop`/`backgroundMid`/`background` (the screen gradient), `surfacePrimary`… for opaque surfaces (sheets), `tabBar`, `track` (unfilled ring/bar).
+- **Glass**: `glassFill`, `glassStroke`, `glassDivider`.
+- **Text**: `textPrimary` #EAF2F8, `textSecondary` #7F93A6, `textTertiary` #5D7083.
+- **Progression state**: `stateAdvancing` (green), `stateHolding` (amber), `stateBacking` (red) — colour is information: green = moving up / beat last time, amber = holding, red = eased back. Semantic `success/warning/error` only for real confirmations and failures.
 
-**No gradients on surfaces, and no corner glows.** A coloured radial bloom bleeding from a dark card's corner is the most recognisable generated-UI signature going; it was in early drafts of this tab and was cut. Depth is edge, value and shadow only.
-- **Progression state**: `stateAdvancing` (#2FD48A), `stateHolding` (#E0A93B), `stateBacking` (#FF5C5C). Backs `StrengthTrend.color`, which is the app's shared trend vocabulary. Deliberately *not* the semantic set — a deload is a plan, not an error; holding a weight to bank reps is not a warning.
-- **Semantic**: `success` (green), `warning` (gold), `error` (red), `info` (light blue) — reserved for actual confirmations, alerts and failures.
-- **Training modes**: `hypertrophy` (purple), `strength` (orange)
-- **Set types**: `warmup`, `working` (green), `cooldown`, `dropSet`, `failure` (red)
-- **Muscle groups**: 11 unique colors (chest, back, shoulders, biceps, triceps, etc.)
+### Type (`RQTypography`, `RQFont`)
 
-### Spacing (`RQSpacing`)
+**Outfit** (SIL OFL, `Resources/Fonts`, registered in `Info.plist` `UIAppFonts`), four static weights generated from the variable font: Light, Regular, Medium, SemiBold. `RQFont.outfit(size, weight, relativeTo:)` scales with Dynamic Type. Display numerals (`poster`, `hero`, `targetWeight`, `figure*`) are **Light** — large thin digits read as premium. Use `.monospacedDigit()` only on values that tick (timers): Outfit's tabular "1" has a slab foot that reads as a typewriter face at display size. No `design: .monospaced` / `.rounded` system fonts anywhere outside the Rep Sheet deck. Titles are Medium, never bold.
 
-`xxs=2, xs=4, sm=6, md=10, lg=14, xl=20, xxl=28, xxxl=40`. Conventions: `cardPadding=16`, `cardSpacing=10`, `screenHorizontal=16`.
+### Components (`Glass.swift`)
 
-### Radius (`RQRadius`)
+`RQIconBadge` (tinted rounded-square icon leading a row), `RQCircleIcon` (round glass icon button), `RQTag` (small tinted capsule: "PR", "+ weight", "hold"), `RQBar` (thin progress bar), `RQStatStrip` (label-over-value columns split by hairlines — Target | Last | Rest, Time | Sets | Volume), `RQSegmented` (glass segmented control; the selected option on an accent tint — template editor's Mode / Progression / Sets). Training modes are not colour-coded containers any more: `RQColors.hypertrophy` / `.strength` are two tints in the blue family, used only for text.
 
-Two scales, on purpose, so screens migrate one at a time rather than every corner changing at once.
-
-- **Sharp (original)**: `small=2, medium=4, large=6, extraLarge=12`. Still used by the logger, Home, Profile and Templates.
-- **Sheet (Tide)**: `sheet=18, sheetInner=11, control=9, pill=999`. Used by the Progress tab. `sheetInner` is deliberately `sheet − padding`: a nested element inside a padded card needs a smaller radius or the two curves fight, which is the most common tell of a layout nobody measured.
-
-Raised surfaces go through **`.rqSheet(fill:radius:elevated:)`**, which supplies the fill, the clip, the inset top edge and a **two-layer shadow** — a 1px contact shadow plus a wide soft one. A single blurred shadow reads as a stock component; the pair reads as an object resting on a surface.
-
-**Home, Profile, Templates and the logger have not been restyled yet.** Colours are app-wide so they picked up Tide automatically, but geometry and typography have not — those passes are still outstanding.
-
-### Typography (`RQTypography`)
-
-- **Titles** are monospaced (industrial feel): `largeTitle, title1, title2, title3`.
-- **Body** is proportional: `headline, body, callout, subheadline, footnote, caption`.
-- **Numbers** are monospaced: `numbers, numbersSmall`.
-- **Special**: `poster` (76pt heavy mono — currently unused; the set prescription moved into the logger's hero ring), `hero` (52pt heavy mono — the progression answer, one per screen), `targetWeight` (44pt heavy mono — big countdown/prescription numbers), `label` (10pt mono uppercase — section headers).
-- **Labels need tracking.** SwiftUI `Font` can't carry it, so `label` travels with `labelTracking` (2pt = 0.2em). Use the **`.rqLabel()`** view modifier rather than pairing them by hand — the manual `.font(RQTypography.label).tracking(1.5)` pattern had already drifted across call sites.
-- **Tide ramp** (Progress tab): `figureXL/L/M`, `sheetTitle`, `sheetBody`, `sheetCaption`, `sheetLabel`. Proportional, not monospaced — the sheet layout leans on weight and size contrast rather than the technical voice the sharp screens use, and mixing the two ramps on one screen is what made early drafts feel assembled. Use **`.rqFigure(_:)`** for display numerals (tight tracking + tabular digits, so figures don't shimmer on refresh) and **`.rqSheetLabel()`** for section headers.
+**Widgets** (`repIQActivity`) can't load the app's font files, so they keep SF (native on the Lock Screen) and hand-copy the palette: navy activity tint, gradient "Log set" capsule, sentence-case labels. The home-screen widget's headline is working sets this week (it showed a streak nothing wrote any more).
 
 ### Components (`repIQ/Views/Components/`)
 
 | Component | Use for |
 |---|---|
-| `RQCard` | Bordered card container. Pass content via view builder. `bordered: false` drops the border and inset for the flow layout. |
+| `RQCard` | Glass card container. `bordered: false` drops the glass and inset for the flow layout. |
 | `RQStatRow` | 2–4 figures split by vertical hairlines: value over a tracked label, optional delta. `prominence` picks the value size (`.section` for lifetime/monthly totals, `.inline` inside a card that already has a headline). Reserves the delta line across the row so labels share a baseline when only some tiles have one. |
-| `RQButton` | Primary (accent bg, black text), secondary (outlined), destructive (red outline). Uppercase. |
+| `RQButton` | Primary (gradient capsule with glow), secondary (outlined capsule), destructive (red outline). Sentence case. |
 | `RQTextField` | Standard text input. |
 | `EmptyStateView` | Icon + title + message + optional CTA. |
 | `LoadingOverlay` | Full-screen spinner + message. |

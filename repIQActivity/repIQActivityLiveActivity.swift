@@ -18,12 +18,17 @@ struct repIQActivityLiveActivity: Widget {
     // the main app's Design/ files, so Theme.swift changes must be hand-copied
     // here and in repIQActivityBundle.swift.
     private let accent = Color(red: 0.0, green: 0.667, blue: 1.0)
+    /// RQColors.accentLight / accentDeep / backgroundTop — the log button
+    /// gradient and the navy the app's screens start from.
+    private let accentLight = Color(red: 0.22, green: 0.784, blue: 1.0)
+    private let accentDeep = Color(red: 0.039, green: 0.545, blue: 1.0)
+    private let navy = Color(red: 0.043, green: 0.153, blue: 0.251)
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
             // MARK: - Lock Screen / Notification Center
             lockScreenView(context: context)
-                .activityBackgroundTint(.black)
+                .activityBackgroundTint(navy.opacity(0.92))
                 .activitySystemActionForegroundColor(accent)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -36,7 +41,7 @@ struct repIQActivityLiveActivity: Widget {
                         Text(timerInterval: context.attributes.startedAt...Date.distantFuture,
                              countsDown: false,
                              showsHours: false)
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundColor(.white)
                             .frame(width: 50, alignment: .leading)
                     }
@@ -50,7 +55,7 @@ struct repIQActivityLiveActivity: Widget {
                             Text(timerInterval: Date()...restEndDate,
                                  countsDown: true,
                                  showsHours: false)
-                                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                .font(.system(size: 14, weight: .bold).monospacedDigit())
                                 .frame(width: 50, alignment: .trailing)
                         }
                         .foregroundColor(accent)
@@ -77,7 +82,7 @@ struct repIQActivityLiveActivity: Widget {
             } compactTrailing: {
                 if let restEndDate = context.state.restEndDate, context.state.isRestActive {
                     Text(timerInterval: Date()...restEndDate, countsDown: true, showsHours: false)
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .font(.system(size: 12, weight: .bold).monospacedDigit())
                         .foregroundColor(accent)
                         .frame(width: 42, alignment: .trailing)
                         .monospacedDigit()
@@ -112,9 +117,8 @@ struct repIQActivityLiveActivity: Widget {
                     .foregroundColor(.white)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(s.setProgress.uppercased())
-                    .font(.system(size: 10, weight: .heavy))
-                    .tracking(0.6)
+                Text(s.setProgress)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(accent)
             }
 
@@ -145,7 +149,7 @@ struct repIQActivityLiveActivity: Widget {
                     .foregroundColor(.white.opacity(0.55))
                 Spacer()
                 Text(timerInterval: Date()...restEndDate, countsDown: true, showsHours: false)
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .font(.system(size: 28, weight: .bold).monospacedDigit())
                     .foregroundColor(accent)
                     .monospacedDigit()
             }
@@ -155,7 +159,7 @@ struct repIQActivityLiveActivity: Widget {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(.white.opacity(0.7))
+            .tint(accentLight.opacity(0.8))
         }
     }
 
@@ -168,13 +172,13 @@ struct repIQActivityLiveActivity: Widget {
             HStack(spacing: 10) {
                 if let weight = state.pendingWeight {
                     stepperColumn(
-                        label: "WEIGHT",
+                        label: "Weight",
                         value: "\(formatWeight(weight)) \(state.weightUnit)",
                         field: .weight
                     )
                 }
                 stepperColumn(
-                    label: "REPS",
+                    label: "Reps",
                     value: "\(state.pendingReps)",
                     field: .reps
                 )
@@ -192,15 +196,16 @@ struct repIQActivityLiveActivity: Widget {
                 contextStack(state: state)
                 Spacer(minLength: 8)
                 Button(intent: LogSetIntent()) {
-                    Text("LOG SET")
-                        .font(.system(size: 12, weight: .bold))
-                        .tracking(0.6)
-                        .padding(.horizontal, 14)
+                    Text("Log set")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.012, green: 0.071, blue: 0.122))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule().fill(LinearGradient(colors: [accentDeep, accentLight], startPoint: .leading, endPoint: .trailing))
+                        )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .foregroundStyle(Color.black)
-                .controlSize(.small)
+                .buttonStyle(.plain)
             }
         }
     }
@@ -211,11 +216,10 @@ struct repIQActivityLiveActivity: Widget {
     private func stepperColumn(label: String, value: String, field: SetField) -> some View {
         VStack(spacing: 3) {
             Text(label)
-                .font(.system(size: 9, weight: .heavy))
-                .tracking(0.7)
+                .font(.system(size: 10, weight: .medium))
                 .foregroundColor(.white.opacity(0.45))
             Text(value)
-                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .font(.system(size: 14, weight: .bold).monospacedDigit())
                 .foregroundColor(.white)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -227,7 +231,7 @@ struct repIQActivityLiveActivity: Widget {
                         .frame(width: 24, height: 20)
                 }
                 .buttonStyle(.bordered)
-                .tint(.white.opacity(0.7))
+                .tint(accentLight.opacity(0.8))
                 .controlSize(.mini)
 
                 Button(intent: AdjustSetIntent(field: field, direction: .up)) {
@@ -236,7 +240,7 @@ struct repIQActivityLiveActivity: Widget {
                         .frame(width: 24, height: 20)
                 }
                 .buttonStyle(.bordered)
-                .tint(.white.opacity(0.7))
+                .tint(accentLight.opacity(0.8))
                 .controlSize(.mini)
             }
         }
@@ -253,9 +257,8 @@ struct repIQActivityLiveActivity: Widget {
         VStack(alignment: .leading, spacing: 1) {
             if let goal {
                 HStack(spacing: 4) {
-                    Text("GOAL")
-                        .font(.system(size: 8, weight: .heavy))
-                        .tracking(0.6)
+                    Text("Goal")
+                        .font(.system(size: 9, weight: .medium))
                         .foregroundColor(accent.opacity(0.85))
                     Text(goal)
                         .font(.system(size: 10, weight: .semibold))
@@ -265,9 +268,8 @@ struct repIQActivityLiveActivity: Widget {
             }
             if let last {
                 HStack(spacing: 4) {
-                    Text("LAST")
-                        .font(.system(size: 8, weight: .heavy))
-                        .tracking(0.6)
+                    Text("Last")
+                        .font(.system(size: 9, weight: .medium))
                         .foregroundColor(.white.opacity(0.4))
                     Text(last)
                         .font(.system(size: 10, weight: .semibold))
@@ -309,7 +311,7 @@ struct repIQActivityLiveActivity: Widget {
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.bordered)
-                .tint(.white.opacity(0.7))
+                .tint(accentLight.opacity(0.8))
                 .controlSize(.small)
             }
         } else if state.setKind == .working {

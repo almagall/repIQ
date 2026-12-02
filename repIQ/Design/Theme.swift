@@ -1,20 +1,37 @@
 import SwiftUI
 
 enum RQColors {
-    // Primary - Electric Blue accent
+    // Primary — repIQ's electric blue. `accentDeep` → `accentLight` is the
+    // gradient on primary actions; the flat `accent` is for glows, rings and
+    // marks.
     static let accent = Color(hex: "00AAFF")
-    static let accentLight = Color(hex: "33BBFF")
+    static let accentLight = Color(hex: "38C8FF")
     static let accentDark = Color(hex: "0088CC")
+    static let accentDeep = Color(hex: "0A8BFF")
+    /// Text and icons on an accent tint (a selected chip, a badge).
+    static let accentInk = Color(hex: "7FD4FF")
+    /// Text on the solid accent gradient.
+    static let onAccent = Color(hex: "03121F")
 
-    // Backgrounds - the "Tide" ramp. Neutrals are pulled toward the accent's
-    // hue as flat tints, never gradients, so #00AAFF reads as part of the page
-    // rather than floating above it. The four values sit within a narrow
-    // lightness band on purpose: depth comes from small consistent steps plus
-    // a shadow, and wide jumps between surfaces look cheap.
-    static let background = Color(hex: "080C11")
-    static let surfacePrimary = Color(hex: "0E161E")
-    static let surfaceSecondary = Color(hex: "12202C")
-    static let surfaceTertiary = Color(hex: "1A2A38")
+    // Backgrounds. Screens draw `RQScreenBackground` — a fade from a deep
+    // blue at the top to near-black — and cards are translucent glass over
+    // it (`rqGlass`), so depth comes from the light, not from heavy fills.
+    // These flat values remain for opaque surfaces (sheets, the tab bar).
+    static let background = Color(hex: "070B10")
+    static let backgroundTop = Color(hex: "0B2740")
+    static let backgroundMid = Color(hex: "08131D")
+    static let surfacePrimary = Color(hex: "0D1620")
+    static let surfaceSecondary = Color(hex: "122030")
+    static let surfaceTertiary = Color(hex: "1A2A3A")
+    /// The opaque bar under the tab buttons.
+    static let tabBar = Color(hex: "0A1017")
+
+    // Glass — the translucent card over the screen gradient.
+    static let glassFill = Color.white.opacity(0.04)
+    static let glassStroke = Color.white.opacity(0.07)
+    static let glassDivider = Color.white.opacity(0.07)
+    /// The unfilled part of a ring or bar.
+    static let track = Color(hex: "16283A")
 
     // Structure - the 1px rules the flow layout is built on. Distinct from the
     // text ramp: a border is not disabled text and should not borrow its value.
@@ -26,9 +43,9 @@ enum RQColors {
     static let edgeHighlight = Color(hex: "96CDFF").opacity(0.07)
 
     // Text - carries the same hue bias as the surfaces
-    static let textPrimary = Color(hex: "FFFFFF")
-    static let textSecondary = Color(hex: "8FA5BA")
-    static let textTertiary = Color(hex: "5E7488")
+    static let textPrimary = Color(hex: "EAF2F8")
+    static let textSecondary = Color(hex: "7F93A6")
+    static let textTertiary = Color(hex: "5D7083")
 
     // Progression state - the vocabulary behind StrengthTrend. Deliberately not
     // the semantic set below: a deload is a plan, not an error, and holding a
@@ -46,9 +63,10 @@ enum RQColors {
     // Superset
     static let supersetGold = Color(hex: "FFD700")
 
-    // Training Modes
-    static let hypertrophy = Color(hex: "9B59B6")
-    static let strength = Color(hex: "FF6B35")
+    // Training Modes — two tints inside the blue family, so a mode reads as
+    // a label rather than competing with the progression-state colours.
+    static let hypertrophy = Color(hex: "7FD4FF")
+    static let strength = Color(hex: "A9B8FF")
 
     // Set Types
     static let warmup = Color(hex: "FF9500")
@@ -132,16 +150,10 @@ struct RQSheet: ViewModifier {
     var elevated: Bool = false
 
     func body(content: Content) -> some View {
-        content
-            .background(fill)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(alignment: .top) {
-                RQColors.edgeHighlight
-                    .frame(height: 1)
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            }
-            .shadow(color: .black.opacity(elevated ? 0.55 : 0.45), radius: 2, x: 0, y: 1)
-            .shadow(color: .black.opacity(elevated ? 0.45 : 0.32), radius: elevated ? 30 : 26, x: 0, y: elevated ? 12 : 10)
+        // Glass now, like the rest of the app: the screen gradient shows
+        // through. `fill` and `elevated` are kept so call sites don't change;
+        // an elevated sheet gets the accent-tinted highlight.
+        content.rqGlass(radius: max(radius, 20), highlighted: elevated)
     }
 }
 

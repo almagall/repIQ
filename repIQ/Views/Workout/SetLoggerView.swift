@@ -53,14 +53,8 @@ struct SetLoggerView: View {
         return AnyView(
             VStack(spacing: 0) {
                 heroRing(exercise)
-                    .padding(.top, RQSpacing.md)
+                    .padding(.top, RQSpacing.sm)
                     .padding(.bottom, RQSpacing.lg)
-                    .background(
-                        RadialGradient(
-                            colors: [RQColors.accent.opacity(0.07), .clear],
-                            center: .center, startRadius: 10, endRadius: 170
-                        )
-                    )
 
                 ScrollView {
                     VStack(spacing: RQSpacing.md) {
@@ -161,18 +155,18 @@ struct SetLoggerView: View {
         let filledCount = workingSets.filter(\.isCompleted).count
 
         ZStack {
-            segmentedRing(count: segmentCount, filled: filledCount)
-                .frame(width: 210, height: 210)
+            segmentedRing(count: segmentCount, filled: filledCount, live: viewModel.restTimerActive ? nil : liveWorkingPosition(exercise))
+                .frame(width: 220, height: 220)
 
+            // Between sets the same ring counts the rest down — no separate
+            // timer screen, so nothing jumps around mid-workout.
             if viewModel.restTimerActive {
                 Circle()
                     .trim(from: 0, to: viewModel.restTimerProgress)
-                    .stroke(
-                        RQColors.stateAdvancing.opacity(0.85),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
+                    .stroke(RQColors.accentLight, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .frame(width: 178, height: 178)
+                    .frame(width: 186, height: 186)
+                    .rqGlow(radius: 8, opacity: 0.6)
                     .animation(.linear(duration: 1), value: viewModel.restTimerProgress)
             }
 
@@ -184,33 +178,44 @@ struct SetLoggerView: View {
     /// accent as sets complete. Warmups never earn a segment — the ring tells
     /// the progression story, and only working sets are part of it.
     @ViewBuilder
-    private func segmentedRing(count: Int, filled: Int) -> some View {
-        let gap = 0.030
+    private func segmentedRing(count: Int, filled: Int, live: Int?) -> some View {
+        let gap = 0.035
         let span = (1.0 / Double(count)) - gap
 
         ZStack {
             ForEach(0..<count, id: \.self) { index in
                 let start = Double(index) / Double(count) + gap / 2
+                let isDone = index < filled
                 Circle()
                     .trim(from: start, to: start + span)
                     .stroke(
-                        index < filled ? RQColors.accent : RQColors.hairline,
-                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                        isDone ? AnyShapeStyle(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            : index == live ? AnyShapeStyle(RQColors.textPrimary.opacity(0.9))
+                            : AnyShapeStyle(RQColors.track),
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
+                    .shadow(color: isDone ? RQColors.accent.opacity(0.55) : .clear, radius: 8)
             }
         }
+    }
+
+    /// Which ring segment is the set being logged now, if it's a working set.
+    private func liveWorkingPosition(_ exercise: ExerciseLogEntry) -> Int? {
+        guard let set = liveSet, set.setType == .working else { return nil }
+        return workingPosition(of: set, in: exercise)
     }
 
     @ViewBuilder
     private func ringCenter(_ exercise: ExerciseLogEntry, workingSets: [SetEntry], filledCount: Int) -> some View {
         if viewModel.restTimerActive {
             VStack(spacing: 5) {
-                Text("RESTING")
+                Text("Resting")
                     .rqLabel()
-                    .foregroundColor(RQColors.stateAdvancing)
+                    .foregroundColor(RQColors.accentInk)
                 Text(viewModel.restTimerDisplay)
-                    .font(RQTypography.targetWeight)
+                    .font(RQFont.outfit(46, .light, relativeTo: .largeTitle))
+                    .monospacedDigit()
                     .foregroundColor(RQColors.textPrimary)
                 Text(restUntilText(exercise, workingSets: workingSets))
                     .font(RQTypography.caption)
@@ -219,17 +224,17 @@ struct SetLoggerView: View {
         } else if let set = liveSet {
             VStack(spacing: 6) {
                 if set.setType == .warmup {
-                    Text("WARM UP \(warmupPosition(of: set, in: exercise) + 1)")
+                    Text("Warm-up \(warmupPosition(of: set, in: exercise) + 1)")
                         .rqLabel()
                         .foregroundColor(RQColors.warmup)
                 } else if set.setType == .working {
                     let isAMRAP = exercise.waveContext.flatMap { waveStep(exercise, set: set, context: $0) }?.isAMRAP == true
-                    Text("SET \(workingPosition(of: set, in: exercise) + 1) OF \(workingSets.count)"
-                         + (isAMRAP ? " · MAX REPS" : ""))
+                    Text("Set \(workingPosition(of: set, in: exercise) + 1) of \(workingSets.count)"
+                         + (isAMRAP ? " · max reps" : ""))
                         .rqLabel()
-                        .foregroundColor(isAMRAP ? RQColors.accent : RQColors.textTertiary)
+                        .foregroundColor(isAMRAP ? RQColors.accentInk : RQColors.textSecondary)
                 } else {
-                    Text(set.setType.rawValue.uppercased())
+                    Text(set.setType.rawValue.capitalized)
                         .rqLabel()
                         .foregroundColor(setTypeColor(set.setType))
                 }
@@ -238,26 +243,26 @@ struct SetLoggerView: View {
                     Button { presentWeightEntry(set) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(set.weight > 0 ? formatWeight(set.weight) : "—")
-                                .font(.system(size: 46, weight: .heavy, design: .monospaced))
+                                .font(RQFont.outfit(50, .light, relativeTo: .largeTitle))
                                 .foregroundColor(RQColors.textPrimary)
                             Text(weightUnit)
-                                .font(RQTypography.footnote)
-                                .foregroundColor(RQColors.textTertiary)
+                                .font(RQTypography.subheadline)
+                                .foregroundColor(RQColors.textSecondary)
                         }
                     }
                     .buttonStyle(.plain)
 
                     Button { presentRepsEntry(set) } label: {
                         Text("× \(set.reps) reps")
-                            .font(RQTypography.callout)
-                            .foregroundColor(RQColors.textSecondary)
+                            .font(RQTypography.headline)
+                            .foregroundColor(RQColors.textPrimary)
                     }
                     .buttonStyle(.plain)
                 } else {
                     Button { presentRepsEntry(set) } label: {
                         VStack(spacing: 2) {
                             Text("\(set.reps)")
-                                .font(.system(size: 46, weight: .heavy, design: .monospaced))
+                                .font(RQFont.outfit(50, .light, relativeTo: .largeTitle))
                                 .foregroundColor(RQColors.textPrimary)
                             Text("reps")
                                 .font(RQTypography.footnote)
@@ -272,10 +277,10 @@ struct SetLoggerView: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundColor(RQColors.accent)
-                Text("\(filledCount) OF \(workingSets.count)")
+                Text("\(filledCount) of \(workingSets.count)")
                     .font(RQTypography.title3)
                     .foregroundColor(RQColors.textPrimary)
-                Text("COMPLETE")
+                Text("Complete")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
             }
@@ -320,18 +325,13 @@ struct SetLoggerView: View {
                         .foregroundColor(RQColors.textPrimary)
                         .lineLimit(1)
                     Spacer()
-                    Text("NO REST")
+                    Text("No rest")
                         .rqLabel()
                         .foregroundColor(RQColors.supersetGold)
                 }
                 .padding(.horizontal, RQSpacing.md)
-                .padding(.vertical, RQSpacing.sm)
-                .background(RQColors.supersetGold.opacity(0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                        .stroke(RQColors.supersetGold.opacity(0.25), lineWidth: 0.5)
-                )
-                .cornerRadius(RQRadius.large)
+                .padding(.vertical, RQSpacing.md)
+                .rqGlass(radius: 16)
             }
             .buttonStyle(.plain)
         }
@@ -341,7 +341,7 @@ struct SetLoggerView: View {
 
     private func exerciseNote(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: RQSpacing.sm) {
-            Text("NOTE")
+            Text("Note")
                 .rqLabel()
                 .foregroundColor(RQColors.textTertiary)
             Text(text)
@@ -359,6 +359,26 @@ struct SetLoggerView: View {
     private func targetLastCard(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
         let previous = previousWorkingSet(for: set, in: exercise)
 
+        // The common case reads at a glance as three columns. 5/3/1 lifts and
+        // first sessions keep the rows below: they carry the wave, the TM and
+        // the baseline instructions, which don't fit a column.
+        if exercise.hasPrescription, exercise.waveContext == nil {
+            RQStatStrip(items: [
+                .init(label: "Target", value: targetLine(exercise, weight: set.targetWeight, reps: set.targetReps, rpe: set.targetRPE)),
+                .init(label: "Last", value: previous.map(previousLine) ?? "—"),
+                .init(label: "Rest", value: restLabel(exercise.restSeconds)),
+            ])
+        } else {
+            targetLastRows(exercise, set: set, previous: previous)
+        }
+    }
+
+    private func restLabel(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    @ViewBuilder
+    private func targetLastRows(_ exercise: ExerciseLogEntry, set: SetEntry, previous: WorkoutSet?) -> some View {
         VStack(spacing: 0) {
             if exercise.hasPrescription {
                 HStack(spacing: RQSpacing.sm) {
@@ -375,7 +395,7 @@ struct SetLoggerView: View {
                                 .foregroundColor(RQColors.textPrimary)
                             Text("\(Int((step.percent * 100).rounded()))% of TM \(formatWeight(context.trainingMax))"
                                  + (step.isAMRAP ? " · AMRAP" : ""))
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(RQFont.outfit(10))
                                 .foregroundColor(RQColors.textTertiary)
                         }
                     } else {
@@ -389,11 +409,11 @@ struct SetLoggerView: View {
                 .padding(.vertical, RQSpacing.md)
 
                 if let context = exercise.waveContext {
-                    Divider().background(RQColors.hairline)
+                    Rectangle().fill(RQColors.glassDivider).frame(height: 1)
                     waveRow(context)
                     if context.wave.isDeload {
                         Text("Deload week — light on purpose. Log it as written; the training max is decided when this session ends.")
-                            .font(.system(size: 10))
+                            .font(RQFont.outfit(10))
                             .foregroundColor(RQColors.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, RQSpacing.md)
@@ -410,7 +430,7 @@ struct SetLoggerView: View {
                         .foregroundColor(RQColors.textSecondary)
                     Spacer()
                     Text("pick a weight you can lift \(exercise.repRangeDisplay) times")
-                        .font(.system(size: 10))
+                        .font(RQFont.outfit(10))
                         .foregroundColor(RQColors.textTertiary)
                 }
                 .padding(.horizontal, RQSpacing.md)
@@ -418,7 +438,7 @@ struct SetLoggerView: View {
             }
 
             if let previous {
-                Divider().background(RQColors.hairline)
+                Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
                 HStack(spacing: RQSpacing.sm) {
                     Circle().fill(RQColors.textTertiary).frame(width: 6, height: 6)
@@ -434,12 +454,7 @@ struct SetLoggerView: View {
                 .padding(.vertical, RQSpacing.md)
             }
         }
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.hairline, lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
     }
 
     /// Which step of the wave a working set is — by position, since the wave
@@ -473,16 +488,16 @@ struct SetLoggerView: View {
                                 Circle().fill(RQColors.accent.opacity(isCurrent ? 0.25 : 0)).frame(width: 12, height: 12)
                             )
                         Text(wave.name)
-                            .font(.system(size: 9, weight: isCurrent ? .semibold : .regular, design: .monospaced))
+                            .font(RQFont.outfit(9, isCurrent ? .medium : .regular))
                             .foregroundColor(isCurrent ? RQColors.textPrimary : RQColors.textTertiary)
                     }
                 }
             }
             Text("TM ")
-                .font(.system(size: 10, design: .monospaced))
+                .font(RQFont.outfit(10))
                 .foregroundColor(RQColors.textTertiary)
             + Text(formatWeight(context.trainingMax))
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.textPrimary)
         }
         .padding(.horizontal, RQSpacing.md)
@@ -515,11 +530,11 @@ struct SetLoggerView: View {
 
         if abs(weightDelta) < 0.001 && repsDelta == 0 {
             Text("matched")
-                .font(.system(size: 10))
+                .font(RQFont.outfit(10))
                 .foregroundColor(RQColors.textTertiary)
         } else {
             Text(deviationText(weightDelta: weightDelta, repsDelta: repsDelta))
-                .font(.system(size: 10, weight: .semibold))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.stateHolding)
         }
     }
@@ -543,10 +558,6 @@ struct SetLoggerView: View {
             && set.weight > WeightUnit.current.barWeight
 
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            Text("WEIGHT")
-                .rqLabel()
-                .foregroundColor(RQColors.textTertiary)
-
             HStack(spacing: RQSpacing.xs) {
                 stepperButton("−\(formatWeight(coarseIncrement))") { adjustWeight(set, by: -coarseIncrement) }
                 stepperButton(icon: "minus") { adjustWeight(set, by: -fineIncrement) }
@@ -574,12 +585,7 @@ struct SetLoggerView: View {
             }
         }
         .padding(RQSpacing.md)
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.hairline, lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
     }
 
     // MARK: - Reps Block
@@ -587,7 +593,7 @@ struct SetLoggerView: View {
     @ViewBuilder
     private func repsBlock(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
         HStack(spacing: RQSpacing.sm) {
-            Text("REPS")
+            Text("Reps")
                 .rqLabel()
                 .foregroundColor(RQColors.textTertiary)
 
@@ -618,12 +624,7 @@ struct SetLoggerView: View {
         }
         .padding(.horizontal, RQSpacing.md)
         .padding(.vertical, RQSpacing.sm)
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.hairline, lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
     }
 
     /// On a + set the target is a floor, so the note says so instead of
@@ -633,23 +634,23 @@ struct SetLoggerView: View {
         let delta = reps - target
         if isAMRAP, delta == 0 {
             Text("\(target) is the minimum — log what you get")
-                .font(.system(size: 10, weight: .medium))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.accent)
         } else if isAMRAP, delta > 0 {
             Text("+\(delta) past the minimum")
-                .font(.system(size: 10, weight: .medium))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.stateAdvancing)
         } else if delta == 0 {
             Text("on target")
-                .font(.system(size: 10, weight: .medium))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.stateAdvancing)
         } else if delta > 0 {
             Text("+\(delta) vs target")
-                .font(.system(size: 10, weight: .medium))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.stateAdvancing)
         } else {
             Text("\(delta) vs target")
-                .font(.system(size: 10, weight: .medium))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(RQColors.stateHolding)
         }
     }
@@ -663,41 +664,34 @@ struct SetLoggerView: View {
     private func rpeBlock(set: SetEntry) -> some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("RPE")
+                Text("How hard was it?")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
                 Spacer()
                 if let rpe = set.rpe {
                     Text(repsLeftText(rpe: rpe))
-                        .font(.system(size: 10, weight: .medium))
+                        .font(RQFont.outfit(10, .medium))
                         .foregroundColor(rpeHeat(Int(rpe)))
                 } else {
-                    Text("optional — how hard was it?")
-                        .font(.system(size: 10))
+                    Text("Optional")
+                        .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
                 }
             }
 
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 ForEach(1...10, id: \.self) { value in
                     rpeChip(value: value, set: set)
                 }
             }
         }
         .padding(RQSpacing.md)
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.hairline, lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
     }
 
     @ViewBuilder
     private func rpeChip(value: Int, set: SetEntry) -> some View {
         let isSelected = set.rpe.map { Int($0) == value } ?? false
-        let heat = rpeHeat(value)
-
         Button {
             guard let index = liveSetIndex else { return }
             viewModel.updateRPE(
@@ -707,12 +701,18 @@ struct SetLoggerView: View {
             )
         } label: {
             Text("\(value)")
-                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
-                .foregroundColor(isSelected ? RQColors.background : RQColors.textSecondary)
+                .font(RQFont.outfit(13, isSelected ? .medium : .regular))
+                .foregroundColor(isSelected ? RQColors.accentInk : RQColors.textSecondary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, RQSpacing.sm)
-                .background(isSelected ? heat : heat.opacity(0.10 + Double(value) * 0.008))
-                .cornerRadius(RQRadius.small)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(isSelected ? RQColors.accent.opacity(0.15) : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isSelected ? RQColors.accentLight : Color.white.opacity(0.1), lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
     }
@@ -735,35 +735,12 @@ struct SetLoggerView: View {
 
     private var restControls: some View {
         HStack(spacing: RQSpacing.sm) {
-            Button {
-                viewModel.adjustRunningTimer(by: 30)
-            } label: {
-                Text("+30 sec")
-                    .font(RQTypography.caption)
-                    .fontWeight(.semibold)
-                    .foregroundColor(RQColors.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, RQSpacing.md)
-                    .background(RQColors.surfaceTertiary)
-                    .cornerRadius(RQRadius.extraLarge)
-            }
-
-            Button {
-                viewModel.cancelRestTimer()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("Skip rest")
-                        .font(RQTypography.caption)
-                        .fontWeight(.semibold)
-                }
-                .foregroundColor(RQColors.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, RQSpacing.md)
-                .background(RQColors.surfaceTertiary)
-                .cornerRadius(RQRadius.extraLarge)
-            }
+            Button { viewModel.adjustRunningTimer(by: -15) } label: { Text("−15 s").frame(maxWidth: .infinity) }
+                .buttonStyle(.rqOutline)
+            Button { viewModel.adjustRunningTimer(by: 30) } label: { Text("+30 s").frame(maxWidth: .infinity) }
+                .buttonStyle(.rqOutline)
+            Button { viewModel.cancelRestTimer() } label: { Text("Skip rest").frame(maxWidth: .infinity) }
+                .buttonStyle(.rqOutline)
         }
     }
 
@@ -777,29 +754,27 @@ struct SetLoggerView: View {
             .last
 
         if let feedback {
+            HStack(alignment: .top, spacing: RQSpacing.md) {
+            RQIconBadge(systemName: "sparkles", tint: feedback.outcome.color)
             VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                Text("COACH")
-                    .rqLabel()
-                    .foregroundColor(feedback.outcome.color)
+                Text("Coach")
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textSecondary)
 
                 Text(feedback.headline)
-                    .font(RQTypography.footnote)
+                    .font(RQTypography.subheadline)
                     .foregroundColor(RQColors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(feedback.detail)
-                    .font(.system(size: 11))
+                    .font(RQTypography.caption)
                     .foregroundColor(RQColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(RQSpacing.md)
-            .background(RQColors.surfacePrimary)
-            .overlay(
-                RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                    .stroke(feedback.outcome.color.opacity(0.3), lineWidth: 0.5)
-            )
-            .cornerRadius(RQRadius.large)
+            .rqGlass(radius: 18)
         }
     }
 
@@ -821,33 +796,31 @@ struct SetLoggerView: View {
                 HStack(spacing: RQSpacing.sm) {
                     if set.isSaving {
                         ProgressView()
-                            .tint(isWarmup ? RQColors.warmup : RQColors.background)
+                            .tint(isWarmup ? RQColors.warmup : RQColors.onAccent)
                     } else {
                         Image(systemName: "checkmark")
                             .font(.system(size: 13, weight: .bold))
                     }
                     Text(logButtonTitle(set: set, isWarmup: isWarmup))
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .font(RQTypography.button)
                 }
-                .foregroundColor(isWarmup ? RQColors.warmup : RQColors.background)
+                .foregroundColor(isWarmup ? RQColors.warmup : RQColors.onAccent)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, RQSpacing.lg)
-                .background(isWarmup ? Color.clear : RQColors.accent)
-                .overlay(
-                    Capsule().stroke(
-                        isWarmup ? RQColors.warmup : Color.clear,
-                        lineWidth: isWarmup ? 1 : 0
-                    )
+                .padding(.vertical, 15)
+                .background(
+                    Capsule().fill(isWarmup
+                        ? AnyShapeStyle(Color.clear)
+                        : AnyShapeStyle(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
                 )
-                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(isWarmup ? RQColors.warmup : Color.clear, lineWidth: 1))
+                .rqGlow(isWarmup ? .clear : RQColors.accent, radius: 14, opacity: disabled ? 0 : 0.4)
                 .opacity(disabled ? 0.35 : 1)
             }
             .disabled(disabled)
 
             if set.setType == .working, exercise.hasPrescription {
-                Text("PREFILLED FROM YOUR TARGET — ONE TAP IF YOU HIT IT")
-                    .font(.system(size: 8, weight: .medium))
-                    .tracking(1)
+                Text("Prefilled from your target — one tap if you hit it")
+                    .font(RQTypography.caption)
                     .foregroundColor(RQColors.textTertiary)
             }
         }
@@ -906,7 +879,7 @@ struct SetLoggerView: View {
 
         HStack(spacing: RQSpacing.sm) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("COACH")
+                Text("Coach")
                     .rqLabel()
                     .foregroundColor(RQColors.warmup)
                 if let waveWarmups {
@@ -957,12 +930,7 @@ struct SetLoggerView: View {
             }
         }
         .padding(RQSpacing.md)
-        .background(RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(RQColors.warmup.opacity(0.3), lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
     }
 
     // MARK: - Ledger
@@ -974,11 +942,11 @@ struct SetLoggerView: View {
 
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("THIS EXERCISE")
+                Text("This exercise")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
                 Spacer()
-                Text("\(logged) OF \(workingSets.count) LOGGED")
+                Text("\(logged) of \(workingSets.count) logged")
                     .rqLabel()
                     .foregroundColor(RQColors.textSecondary)
             }
@@ -1034,19 +1002,19 @@ struct SetLoggerView: View {
 
                 if let step {
                     Text("\(Int((step.percent * 100).rounded()))% of TM" + (step.isAMRAP ? " · as many as you can" : ""))
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(RQFont.outfit(10))
                         .foregroundColor(RQColors.textTertiary)
                 }
 
                 if let previous {
                     Text("last · \(previousLine(previous))")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(RQFont.outfit(10))
                         .foregroundColor(RQColors.textTertiary)
                 }
 
                 if let note = set.notes, !note.isEmpty {
                     Text(note)
-                        .font(.system(size: 10))
+                        .font(RQFont.outfit(10))
                         .foregroundColor(RQColors.textTertiary)
                         .lineLimit(1)
                 }
@@ -1057,23 +1025,18 @@ struct SetLoggerView: View {
             if set.isCompleted {
                 verdictTag(set: set, previous: previous, isWave: exercise.waveContext != nil)
             } else if isLive {
-                Text("NOW")
+                Text("Now")
                     .rqLabel()
                     .foregroundColor(set.setType == .warmup ? RQColors.warmup : RQColors.accent)
             } else {
-                Text("UP NEXT")
+                Text("Up next")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
             }
         }
         .padding(.horizontal, RQSpacing.md)
         .padding(.vertical, RQSpacing.sm)
-        .background(isLive ? RQColors.accent.opacity(0.05) : RQColors.surfacePrimary)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(isLive ? RQColors.accent.opacity(0.35) : RQColors.hairline, lineWidth: 0.5)
-        )
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 16, highlighted: isLive)
         .opacity(set.isCompleted || isLive ? 1 : 0.55)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -1090,13 +1053,13 @@ struct SetLoggerView: View {
         if set.isCompleted {
             Image(systemName: "checkmark")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundColor(RQColors.background)
+                .foregroundColor(RQColors.onAccent)
                 .frame(width: 24, height: 24)
-                .background(color)
-                .clipShape(Circle())
+                .background(Circle().fill(color))
+                .shadow(color: color.opacity(0.5), radius: 5)
         } else {
             Text(ledgerBadgeLabel(exercise, set: set))
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(RQFont.outfit(10, .medium))
                 .foregroundColor(set.setType == .working ? RQColors.textTertiary : color)
                 .frame(width: 24, height: 24)
                 .overlay(
@@ -1123,17 +1086,17 @@ struct SetLoggerView: View {
         HStack(spacing: 4) {
             if usesLoad {
                 Text("\(set.weight > 0 ? formatWeight(set.weight) : "—") \(weightUnit) × \(set.reps)\(isAMRAP ? "+" : "")")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(RQFont.outfit(13, .medium))
                     .foregroundColor(set.isCompleted ? RQColors.textPrimary : RQColors.textSecondary)
             } else {
                 Text("\(set.reps) reps")
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .font(RQFont.outfit(13, .medium))
                     .foregroundColor(set.isCompleted ? RQColors.textPrimary : RQColors.textSecondary)
             }
 
             if let rpe = set.rpe, set.isCompleted {
                 Text("@\(formatRPE(rpe))")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(RQFont.outfit(12, .medium))
                     .foregroundColor(RQColors.stateHolding)
             }
         }
@@ -1151,7 +1114,7 @@ struct SetLoggerView: View {
             if set.weight >= set.targetWeight && set.reps >= set.targetReps {
                 tagPill(set.reps > set.targetReps ? "▲ +\(set.reps - set.targetReps)" : "HIT", color: RQColors.stateAdvancing)
             } else {
-                tagPill("▼ MISS", color: RQColors.stateBacking)
+                tagPill("▼ Miss", color: RQColors.stateBacking)
             }
         } else if let previous, set.setType == .working {
             // "Same load" within half the smallest plate step, not exactly:
@@ -1163,19 +1126,18 @@ struct SetLoggerView: View {
             let match = sameLoad && set.reps == previous.reps
 
             if beat {
-                tagPill("▲ BEAT", color: RQColors.stateAdvancing)
+                tagPill("▲ Beat", color: RQColors.stateAdvancing)
             } else if match {
-                tagPill("MATCH", color: RQColors.textSecondary)
+                tagPill("Match", color: RQColors.textSecondary)
             } else {
-                tagPill("▼ MISS", color: RQColors.stateBacking)
+                tagPill("▼ Miss", color: RQColors.stateBacking)
             }
         }
     }
 
     private func tagPill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 9, weight: .bold))
-            .tracking(0.8)
+            .font(RQTypography.tag)
             .foregroundColor(color)
             .padding(.horizontal, RQSpacing.sm)
             .padding(.vertical, 3)
@@ -1202,8 +1164,8 @@ struct SetLoggerView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, RQSpacing.sm)
         .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large, style: .continuous)
-                .stroke(style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+            Capsule()
+                .stroke(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .foregroundColor(color.opacity(0.4))
         )
         .contentShape(Rectangle())
@@ -1237,14 +1199,13 @@ struct SetLoggerView: View {
                         .font(.system(size: 14, weight: .semibold))
                 } else {
                     Text(label)
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .font(RQFont.outfit(12, .medium))
                 }
             }
-            .foregroundColor(RQColors.textSecondary)
+            .foregroundColor(RQColors.textPrimary)
             .frame(width: 44, height: 44)
-            .background(RQColors.surfaceTertiary)
-            .overlay(Circle().stroke(RQColors.hairline, lineWidth: 0.5))
-            .clipShape(Circle())
+            .background(Circle().fill(Color.white.opacity(0.06)))
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
     }

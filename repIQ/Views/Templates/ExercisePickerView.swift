@@ -112,7 +112,7 @@ struct ExercisePickerView: View {
                     VStack(spacing: RQSpacing.lg) {
                         EmptyStateView(
                             icon: "dumbbell",
-                            title: "No Exercises Found",
+                            title: "No exercises found",
                             message: "Try adjusting your search or filters, or create your own."
                         )
                         Button {
@@ -121,7 +121,7 @@ struct ExercisePickerView: View {
                             HStack(spacing: RQSpacing.sm) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 16))
-                                Text("Create Custom Exercise")
+                                Text("Create custom exercise")
                                     .font(RQTypography.headline)
                             }
                             .foregroundColor(RQColors.accent)
@@ -140,7 +140,7 @@ struct ExercisePickerView: View {
                                         .font(.system(size: 20))
                                         .foregroundColor(RQColors.accent)
                                     VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                                        Text("Create Custom Exercise")
+                                        Text("Create custom exercise")
                                             .font(RQTypography.body)
                                             .foregroundColor(RQColors.accent)
                                         Text("Add an exercise not in the library")
@@ -176,8 +176,8 @@ struct ExercisePickerView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
-            .background(RQColors.background)
-            .navigationTitle("Select Exercise")
+            .rqScreenBackground()
+            .navigationTitle("Select exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -216,7 +216,6 @@ struct ExercisePickerView: View {
                     if !exercise.isBuiltIn {
                         Text("Custom")
                             .font(.system(size: 9, weight: .semibold))
-                            .tracking(0.5)
                             .foregroundColor(RQColors.background)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -236,8 +235,6 @@ struct ExercisePickerView: View {
         Button(action: action) {
             Text(title)
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1)
                 .foregroundColor(isSelected ? RQColors.background : RQColors.textSecondary)
                 .padding(.horizontal, RQSpacing.md)
                 .padding(.vertical, RQSpacing.sm)

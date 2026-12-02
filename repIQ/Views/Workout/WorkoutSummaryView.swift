@@ -5,326 +5,282 @@ struct WorkoutSummaryView: View {
     let onDismiss: () -> Void
     @State private var shareImage: UIImage?
     @State private var showShareSheet = false
-    @State private var selectedTab = 0 // 0 = Summary, 1 = Report
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // Summary / Report toggle
-                Picker("View", selection: $selectedTab) {
-                    Text("Summary").tag(0)
-                    Text("Report").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, RQSpacing.screenHorizontal)
-                .padding(.vertical, RQSpacing.md)
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: RQSpacing.lg) {
+                    hero
 
-                if selectedTab == 0 {
-                    summaryView
-                } else {
-                    reportView
-                }
-            }
-            .background(RQColors.background)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        generateShareImage()
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16))
-                            .foregroundColor(RQColors.accent)
+                    RQStatStrip(items: [
+                        .init(label: "Time", value: formattedDuration),
+                        .init(label: "Sets", value: "\(summary.totalSets)"),
+                        .init(label: "Volume", value: "\(formattedVolume) \(WeightUnit.current.symbol)"),
+                    ])
+
+                    // Wins first: PRs and finished goals are the reward.
+                    let displayPRs = summary.newPRs.filter { $0.recordType != .volume }
+                    ForEach(displayPRs) { prCard($0) }
+                    ForEach(summary.completedGoals) { goalCompletedCard($0) }
+
+                    if summary.baselineHypertrophyCount + summary.baselineStrengthCount > 0 {
+                        infoCard(icon: "scope", tint: RQColors.accentLight, title: "Baseline recorded", text: baselineMessage)
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        onDismiss()
+
+                    // Couldn't reach the server: the workout is saved, but PRs
+                    // and next targets are computed there once it's reachable.
+                    if summary.progressionPending {
+                        infoCard(
+                            icon: "icloud.and.arrow.up", tint: RQColors.stateHolding,
+                            title: "Saved on your phone",
+                            text: "Couldn't reach the server. Your workout will upload automatically, and your PRs and next-session targets update once it does."
+                        )
                     }
-                    .font(RQTypography.headline)
-                    .foregroundColor(RQColors.accent)
-                }
-            }
-            .sheet(isPresented: $showShareSheet) {
-                if let image = shareImage {
-                    ShareSheet(items: [image])
-                }
-            }
-        }
-    }
 
-    // MARK: - Summary View (Shareable Card)
-
-    private var summaryView: some View {
-        ScrollView {
-            VStack(spacing: RQSpacing.lg) {
-                // Share card displayed inline
-                WorkoutShareCard(summary: summary)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .shadow(color: RQColors.accent.opacity(0.1), radius: 12, y: 4)
-
-                // Share button
-                Button {
-                    generateShareImage()
-                } label: {
-                    HStack(spacing: RQSpacing.sm) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16))
-                        Text("Share Workout")
-                            .font(RQTypography.headline)
-                    }
-                    .foregroundColor(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, RQSpacing.md)
-                    .background(RQColors.accent)
-                    .cornerRadius(RQRadius.medium)
-                }
-                .padding(.horizontal, RQSpacing.screenHorizontal)
-            }
-            .padding(.top, RQSpacing.md)
-            .padding(.bottom, RQSpacing.xxxl)
-        }
-    }
-
-    // MARK: - Report View (Detailed Breakdown)
-
-    private var reportView: some View {
-        ScrollView {
-            VStack(spacing: RQSpacing.xl) {
-                // Header
-                VStack(spacing: RQSpacing.md) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 56))
-                        .foregroundColor(RQColors.success)
-
-                    Text("Workout Complete!")
-                        .font(RQTypography.title1)
-                        .foregroundColor(RQColors.textPrimary)
-                }
-                .padding(.top, RQSpacing.xl)
-
-                // Stats row
-                HStack(spacing: RQSpacing.lg) {
-                    statCard(
-                        label: "Duration",
-                        value: formattedDuration,
-                        icon: "clock"
-                    )
-                    statCard(
-                        label: "Sets",
-                        value: "\(summary.totalSets)",
-                        icon: "number"
-                    )
-                    statCard(
-                        label: "Volume",
-                        value: formattedVolume,
-                        icon: "scalemass"
-                    )
-                }
-
-                // Performance Grade
-                if let grade = summary.performanceGrade, grade.totalGradedSets > 0 {
-                    performanceGradeSection(grade)
-                }
-
-                // Baseline recorded — shows when there are any baseline exercises in this session
-                if summary.baselineHypertrophyCount + summary.baselineStrengthCount > 0 {
-                    baselineRecordedCard
-                }
-
-                // PR celebrations (exclude volume)
-                let displayPRs = summary.newPRs.filter { $0.recordType != .volume }
-                if !displayPRs.isEmpty {
-                    VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("New Personal Records")
-                            .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
-                            .foregroundColor(RQColors.textSecondary)
-
-                        ForEach(displayPRs) { pr in
-                            prCard(pr)
-                        }
-                    }
-                }
-
-                // Goal completions — fired when this workout pushed an active
-                // goal to (or past) its target.
-                if !summary.completedGoals.isEmpty {
-                    VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("Goal Completed")
-                            .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
-                            .foregroundColor(RQColors.textSecondary)
-
-                        ForEach(summary.completedGoals) { goal in
-                            goalCompletedCard(goal)
-                        }
-                    }
-                }
-
-                // Muscle heatmap
-                if !summary.exerciseSummaries.isEmpty {
-                    VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("Muscles Worked")
-                            .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
-                            .foregroundColor(RQColors.textSecondary)
-
-                        RQCard {
-                            MuscleHeatmapView(muscleVolume: muscleVolumeMap)
-                        }
-                    }
-                }
-
-                // Exercise breakdown
-                if !summary.exerciseSummaries.isEmpty {
-                    VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("Exercise Breakdown")
-                            .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
-                            .foregroundColor(RQColors.textSecondary)
-
-                        ForEach(summary.exerciseSummaries) { exercise in
-                            exerciseCard(exercise)
-                        }
-                    }
-                }
-
-                // Couldn't reach the server: the workout is saved, but PRs and
-                // next targets are computed there once it's reachable.
-                if summary.progressionPending {
-                    RQCard {
-                        HStack(alignment: .top, spacing: RQSpacing.md) {
-                            Image(systemName: "icloud.and.arrow.up")
-                                .font(.system(size: 18))
-                                .foregroundColor(RQColors.warning)
-                            VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                                Text("Saved on your phone")
-                                    .font(RQTypography.headline)
-                                    .foregroundColor(RQColors.textPrimary)
-                                Text("Couldn't reach the server. Your workout will upload automatically, and your PRs and next-session targets update once it does.")
-                                    .font(RQTypography.caption)
-                                    .foregroundColor(RQColors.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    // The payoff of the engine: what changes next time.
+                    if !summary.progressionDecisions.isEmpty {
+                        section("Next session") {
+                            ForEach(Array(summary.progressionDecisions.enumerated()), id: \.element.id) { index, decision in
+                                if index > 0 { divider }
+                                progressionRow(decision)
                             }
                         }
                     }
-                }
 
-                // Next session progression
-                if !summary.progressionDecisions.isEmpty {
-                    VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("Next Session")
-                            .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
-                            .foregroundColor(RQColors.textSecondary)
+                    if !summary.exerciseSummaries.isEmpty {
+                        section("Exercises") {
+                            ForEach(Array(summary.exerciseSummaries.enumerated()), id: \.element.id) { index, exercise in
+                                if index > 0 { divider }
+                                exerciseRow(exercise)
+                            }
+                        }
 
-                        ForEach(summary.progressionDecisions) { progression in
-                            progressionCard(progression)
+                        VStack(alignment: .leading, spacing: RQSpacing.sm) {
+                            sectionTitle("Muscles worked")
+                            MuscleHeatmapView(muscleVolume: muscleVolumeMap)
+                                .padding(RQSpacing.md)
+                                .rqGlass(radius: 20)
                         }
                     }
+
+                    Button {
+                        generateShareImage()
+                    } label: {
+                        Label("Share workout", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.rqOutline)
+                    .padding(.top, RQSpacing.sm)
                 }
+                .padding(.horizontal, RQSpacing.screenHorizontal)
+                .padding(.bottom, RQSpacing.xxxl)
             }
-            .padding(.horizontal, RQSpacing.screenHorizontal)
-            .padding(.bottom, RQSpacing.xxxl)
+        }
+        .rqScreenBackground()
+        .sheet(isPresented: $showShareSheet) {
+            if let image = shareImage {
+                ShareSheet(items: [image])
+            }
         }
     }
 
-    // MARK: - Gamification
+    // MARK: - Header and hero
 
-    private func performanceGradeSection(_ grade: SessionPerformanceGrade) -> some View {
-        RQCard {
-            VStack(spacing: RQSpacing.md) {
-                // Grade icon + label
-                Image(systemName: grade.level.icon)
-                    .font(.system(size: 32))
-                    .foregroundColor(grade.level.color)
+    private var header: some View {
+        HStack {
+            Button { generateShareImage() } label: {
+                RQCircleIcon(systemName: "square.and.arrow.up", size: 34)
+            }
+            .accessibilityLabel("Share workout")
+            Spacer()
+            Text("Workout complete")
+                .font(RQTypography.headline)
+                .foregroundColor(RQColors.textPrimary)
+            Spacer()
+            Button("Done") { onDismiss() }
+                .font(RQTypography.footnote.weight(.medium))
+                .foregroundColor(RQColors.textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color.white.opacity(0.06)))
+        }
+        .padding(.horizontal, RQSpacing.screenHorizontal)
+        .padding(.vertical, RQSpacing.sm)
+    }
 
+    /// How the session went, in one line, then the count behind it.
+    private var hero: some View {
+        VStack(spacing: RQSpacing.xs) {
+            Text(heroSubtitle)
+                .font(RQTypography.footnote)
+                .foregroundColor(RQColors.textSecondary)
+            if let grade = summary.performanceGrade, grade.totalGradedSets > 0 {
                 Text(grade.level.displayName)
-                    .font(RQTypography.title3)
+                    .font(RQFont.outfit(30, .light, relativeTo: .largeTitle))
+                    .foregroundColor(RQColors.textPrimary)
+                Text("\(grade.setsExceeded + grade.setsOnTarget) of \(grade.totalGradedSets) sets hit or beat")
+                    .font(RQTypography.footnote)
                     .foregroundColor(grade.level.color)
+                RQBar(fraction: Double(grade.setsExceeded + grade.setsOnTarget) / Double(grade.totalGradedSets))
+                    .frame(width: 140)
+                    .padding(.top, RQSpacing.xs)
+            } else {
+                Text("Workout saved")
+                    .font(RQFont.outfit(30, .light, relativeTo: .largeTitle))
+                    .foregroundColor(RQColors.textPrimary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, RQSpacing.lg)
+    }
 
-                Text(grade.summary)
+    private var heroSubtitle: String {
+        let name = summary.workoutName.isEmpty ? "Workout" : summary.workoutName
+        return "\(name) · \(summary.workoutDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
+    }
+
+    // MARK: - Cards and rows
+
+    private func prCard(_ pr: PRSummary) -> some View {
+        HStack(spacing: RQSpacing.md) {
+            RQIconBadge(systemName: "trophy", tint: RQColors.accentLight, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("New PR · \(pr.exerciseName)")
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textSecondary)
+                Text(formatPRValue(pr.value, type: pr.recordType))
+                    .font(RQFont.outfit(20, .light))
+                    .foregroundColor(RQColors.textPrimary)
+            }
+            Spacer()
+            Text(pr.recordType.displayName)
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.accentInk)
+        }
+        .padding(RQSpacing.md)
+        .rqGlass(radius: 20, highlighted: true)
+    }
+
+    private func goalCompletedCard(_ goal: Goal) -> some View {
+        HStack(spacing: RQSpacing.md) {
+            RQIconBadge(systemName: "flag.checkered", tint: RQColors.stateAdvancing, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Goal reached")
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textSecondary)
+                Text("\(goal.exerciseName ?? goal.goalType.displayName) · \(goal.displayTarget)")
+                    .font(RQTypography.headline)
+                    .foregroundColor(RQColors.textPrimary)
+            }
+            Spacer()
+        }
+        .padding(RQSpacing.md)
+        .rqGlass(radius: 20, highlighted: true)
+    }
+
+    private func infoCard(icon: String, tint: Color, title: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: RQSpacing.md) {
+            RQIconBadge(systemName: icon, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(RQTypography.headline)
+                    .foregroundColor(RQColors.textPrimary)
+                Text(text)
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(RQSpacing.md)
+        .rqGlass(radius: 20)
+    }
+
+    private func progressionRow(_ progression: ProgressionSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(progression.exerciseName)
+                    .font(RQTypography.callout)
+                    .foregroundColor(RQColors.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(formatWeight(progression.targetWeight)) × \(progression.targetReps)")
+                    .font(RQTypography.callout)
+                    .monospacedDigit()
+                    .foregroundColor(RQColors.textPrimary)
+                RQTag(text: decisionTag(progression.decision), tint: decisionColor(progression.decision))
+            }
+            Text(progression.reasoning)
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, RQSpacing.sm)
+    }
+
+    private func exerciseRow(_ exercise: WorkoutSummaryData.ExerciseSummary) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(exercise.name)
+                    .font(RQTypography.callout)
+                    .foregroundColor(RQColors.textPrimary)
+                Text(exercise.topWeight > 0
+                     ? "\(exercise.setsCompleted) sets · top \(formatWeight(exercise.topWeight)) × \(exercise.topReps)"
+                     : "\(exercise.setsCompleted) sets")
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textSecondary)
-
-                // Stacked bar
-                GeometryReader { geo in
-                    let total = max(grade.totalGradedSets, 1)
-                    HStack(spacing: 2) {
-                        if grade.setsExceeded > 0 {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(SetOutcome.exceeded.color)
-                                .frame(width: geo.size.width * CGFloat(grade.setsExceeded) / CGFloat(total))
-                        }
-                        if grade.setsOnTarget > 0 {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(SetOutcome.onTarget.color)
-                                .frame(width: geo.size.width * CGFloat(grade.setsOnTarget) / CGFloat(total))
-                        }
-                        if grade.setsSlightlyBelow > 0 {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(SetOutcome.slightlyBelow.color)
-                                .frame(width: geo.size.width * CGFloat(grade.setsSlightlyBelow) / CGFloat(total))
-                        }
-                        if grade.setsWellBelow > 0 {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(SetOutcome.wellBelow.color)
-                                .frame(width: geo.size.width * CGFloat(grade.setsWellBelow) / CGFloat(total))
-                        }
-                    }
-                }
-                .frame(height: 8)
-
-                // Legend
-                HStack(spacing: RQSpacing.md) {
-                    if grade.setsExceeded > 0 { gradeLegendItem(count: grade.setsExceeded, outcome: .exceeded) }
-                    if grade.setsOnTarget > 0 { gradeLegendItem(count: grade.setsOnTarget, outcome: .onTarget) }
-                    if grade.setsSlightlyBelow > 0 { gradeLegendItem(count: grade.setsSlightlyBelow, outcome: .slightlyBelow) }
-                    if grade.setsWellBelow > 0 { gradeLegendItem(count: grade.setsWellBelow, outcome: .wellBelow) }
-                }
             }
+            Spacer()
+            Text("\(formatVolume(exercise.totalVolume)) \(WeightUnit.current.symbol)")
+                .font(RQTypography.footnote)
+                .monospacedDigit()
+                .foregroundColor(RQColors.textSecondary)
+        }
+        .padding(.vertical, RQSpacing.sm)
+    }
+
+    private func decisionTag(_ decision: ProgressionDecision) -> String {
+        switch decision {
+        case .increaseWeight: return "+ weight"
+        case .increaseReps: return "+ rep"
+        case .maintain: return "hold"
+        case .deload, .deloadVolume: return "ease off"
+        case .wave: return "next wave"
         }
     }
 
-    private func gradeLegendItem(count: Int, outcome: SetOutcome) -> some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(outcome.color)
-                .frame(width: 6, height: 6)
-            Text("\(count) \(outcome.label.lowercased())")
-                .font(.system(size: 10))
-                .foregroundColor(RQColors.textTertiary)
+    private func decisionColor(_ decision: ProgressionDecision) -> Color {
+        switch decision {
+        case .increaseWeight: return RQColors.stateAdvancing
+        case .increaseReps: return RQColors.accentLight
+        case .maintain: return RQColors.stateHolding
+        case .deload, .deloadVolume: return RQColors.stateBacking
+        case .wave: return RQColors.accentLight
         }
     }
 
+    // MARK: - Layout helpers
 
-    // MARK: - Baseline Recorded
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(RQTypography.footnote)
+            .foregroundColor(RQColors.textSecondary)
+            .padding(.leading, RQSpacing.xs)
+    }
 
-    private var baselineRecordedCard: some View {
-        RQCard {
-            HStack(alignment: .top, spacing: RQSpacing.md) {
-                Image(systemName: "chart.line.uptrend.xyaxis.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(RQColors.accent)
-
-                VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                    Text("Baseline Recorded")
-                        .font(RQTypography.headline)
-                        .foregroundColor(RQColors.accent)
-
-                    Text(baselineMessage)
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textSecondary)
-                }
-            }
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: RQSpacing.sm) {
+            sectionTitle(title)
+            VStack(spacing: 0) { content() }
+                .padding(.horizontal, RQSpacing.md)
+                .padding(.vertical, RQSpacing.xs)
+                .rqGlass(radius: 20)
         }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(RQColors.glassDivider).frame(height: 1)
     }
 
     private var baselineMessage: String {
@@ -337,185 +293,14 @@ struct WorkoutSummaryView: View {
         return "Baseline recorded for \(exerciseList). Personalized targets will appear next session based on today's performance."
     }
 
-    // MARK: - Components
-
-    private func statCard(label: String, value: String, icon: String) -> some View {
-        RQCard {
-            VStack(spacing: RQSpacing.sm) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .foregroundColor(RQColors.accent)
-
-                Text(value)
-                    .font(RQTypography.headline)
-                    .foregroundColor(RQColors.textPrimary)
-
-                Text(label)
-                    .font(RQTypography.label)
-                    .textCase(.uppercase)
-                    .tracking(1.5)
-                    .foregroundColor(RQColors.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func exerciseCard(_ exercise: WorkoutSummaryData.ExerciseSummary) -> some View {
-        RQCard {
-            HStack {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(exercise.trainingMode == .hypertrophy ? RQColors.hypertrophy : RQColors.strength)
-                    .frame(width: 3, height: 40)
-
-                VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                    Text(exercise.name)
-                        .font(RQTypography.body)
-                        .foregroundColor(RQColors.textPrimary)
-
-                    HStack(spacing: RQSpacing.sm) {
-                        Text("\(exercise.setsCompleted) sets")
-                            .font(RQTypography.caption)
-                            .foregroundColor(RQColors.textSecondary)
-
-                        if exercise.topWeight > 0 {
-                            Text("·")
-                                .foregroundColor(RQColors.textTertiary)
-                            Text("Top: \(formatWeight(exercise.topWeight)) × \(exercise.topReps)")
-                                .font(RQTypography.caption)
-                                .foregroundColor(RQColors.textSecondary)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: RQSpacing.xxs) {
-                    Text(formatVolume(exercise.totalVolume))
-                        .font(RQTypography.numbersSmall)
-                        .foregroundColor(RQColors.accent)
-                    Text("volume")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-                }
-            }
-        }
-    }
-
-    private func prCard(_ pr: PRSummary) -> some View {
-        RQCard {
-            HStack(spacing: RQSpacing.md) {
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 20))
-                    .foregroundColor(RQColors.warning)
-
-                VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                    Text(pr.exerciseName)
-                        .font(RQTypography.body)
-                        .foregroundColor(RQColors.textPrimary)
-
-                    Text(pr.recordType.displayName)
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textSecondary)
-                }
-
-                Spacer()
-
-                Text(formatPRValue(pr.value, type: pr.recordType))
-                    .font(RQTypography.numbersSmall)
-                    .foregroundColor(RQColors.warning)
-            }
-        }
-    }
-
-    private func goalCompletedCard(_ goal: Goal) -> some View {
-        RQCard {
-            HStack(spacing: RQSpacing.md) {
-                Image(systemName: goal.goalType.icon)
-                    .font(.system(size: 20))
-                    .foregroundColor(RQColors.accent)
-
-                VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                    Text(goal.exerciseName ?? goal.goalType.displayName)
-                        .font(RQTypography.body)
-                        .foregroundColor(RQColors.textPrimary)
-
-                    Text("Reached \(goal.displayTarget) — completed!")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textSecondary)
-                }
-
-                Spacer()
-
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundColor(RQColors.accent)
-            }
-        }
-    }
-
-    private func progressionCard(_ progression: ProgressionSummary) -> some View {
-        RQCard {
-            VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                Text(progression.exerciseName)
-                    .font(RQTypography.body)
-                    .foregroundColor(RQColors.textPrimary)
-
-                HStack(spacing: RQSpacing.sm) {
-                    Image(systemName: decisionIcon(progression.decision))
-                        .font(.system(size: 12))
-                        .foregroundColor(decisionColor(progression.decision))
-
-                    Text(progression.decision.displayName)
-                        .font(RQTypography.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(decisionColor(progression.decision))
-
-                    Text("→")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-
-                    Text("\(formatWeight(progression.targetWeight)) \(WeightUnit.current.displayName) for \(progression.targetReps) \(progression.targetReps == "1" ? "rep" : "reps")")
-                        .font(RQTypography.numbersSmall)
-                        .foregroundColor(RQColors.textPrimary)
-                }
-
-                Text(progression.reasoning)
-                    .font(RQTypography.caption)
-                    .foregroundColor(RQColors.textSecondary)
-            }
-        }
-    }
-
-    private func decisionIcon(_ decision: ProgressionDecision) -> String {
-        switch decision {
-        case .increaseWeight: return "arrow.up.circle.fill"
-        case .increaseReps: return "arrow.up.right.circle.fill"
-        case .maintain: return "arrow.right.circle.fill"
-        case .deload, .deloadVolume: return "arrow.down.circle.fill"
-        case .wave: return "arrow.forward.circle.fill"
-        }
-    }
-
-    private func decisionColor(_ decision: ProgressionDecision) -> Color {
-        switch decision {
-        case .increaseWeight: return RQColors.success
-        case .increaseReps: return RQColors.success
-        case .maintain: return RQColors.warning
-        case .deload, .deloadVolume: return RQColors.error
-        case .wave: return RQColors.accent
-        }
-    }
-
     private func formatPRValue(_ value: Double, type: RecordType) -> String {
         switch type {
-        case .weight:
-            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
+        case .weight, .estimated1rm:
+            return "\(formatWeight(value)) \(WeightUnit.current.symbol)"
         case .reps:
             return "\(Int(value)) reps"
         case .volume:
             return formatVolume(value)
-        case .estimated1rm:
-            return "\(formatWeight(value)) \(WeightUnit.current.displayName)"
         }
     }
 

@@ -15,8 +15,6 @@ struct EmptyStateView: View {
 
             Text(title)
                 .font(RQTypography.title3)
-                .textCase(.uppercase)
-                .tracking(1)
                 .foregroundColor(RQColors.textPrimary)
 
             if let message {

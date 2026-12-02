@@ -10,7 +10,7 @@ struct GoalCelebrationView: View {
 
     var body: some View {
         ZStack {
-            RQColors.background.ignoresSafeArea()
+            RQScreenBackground()
 
             VStack(spacing: RQSpacing.xl) {
                 Spacer()
@@ -38,7 +38,7 @@ struct GoalCelebrationView: View {
                     }
 
                     VStack(spacing: RQSpacing.xs) {
-                        Text("Goal Achieved")
+                        Text("Goal achieved")
                             .font(RQTypography.title1)
                             .foregroundColor(RQColors.textPrimary)
                             .opacity(animateIn ? 1 : 0)
@@ -97,7 +97,7 @@ struct GoalCelebrationView: View {
                         HStack(spacing: RQSpacing.sm) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 15))
-                            Text("Share Achievement")
+                            Text("Share achievement")
                                 .font(RQTypography.headline)
                         }
                         .foregroundColor(.black)
@@ -210,11 +210,10 @@ struct GoalShareCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("repIQ")
-                            .font(.system(size: 13, weight: .black, design: .rounded))
-                            .tracking(2)
+                            .font(RQFont.outfit(13, .semibold))
                             .foregroundColor(RQColors.accent)
 
-                        Text("Goal Achieved")
+                        Text("Goal achieved")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(RQColors.textTertiary)
                     }
@@ -233,21 +232,20 @@ struct GoalShareCard: View {
                 // Main stat
                 VStack(alignment: .leading, spacing: 8) {
                     if let exerciseName = goal.exerciseName {
-                        Text(exerciseName.uppercased())
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .tracking(2)
+                        Text(exerciseName)
+                            .font(RQFont.outfit(11, .semibold))
                             .foregroundColor(RQColors.textTertiary)
                     }
 
                     Text(goal.displayCurrent)
-                        .font(.system(size: 52, weight: .black, design: .rounded))
+                        .font(RQFont.outfit(52, .light))
                         .foregroundColor(RQColors.textPrimary)
                         .minimumScaleFactor(0.5)
                         .lineLimit(1)
 
                     HStack(spacing: 12) {
                         Text(goal.goalTypeBadge)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .font(RQFont.outfit(11, .semibold))
                             .foregroundColor(RQColors.accent)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)

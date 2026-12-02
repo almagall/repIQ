@@ -10,18 +10,16 @@ struct RQCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RQSpacing.cardSpacing) {
+        let card = VStack(alignment: .leading, spacing: RQSpacing.cardSpacing) {
             content
         }
         .padding(bordered ? padding : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.clear)
-        .cornerRadius(bordered ? RQSpacing.cardCornerRadius : 0)
-        .overlay {
-            if bordered {
-                RoundedRectangle(cornerRadius: RQSpacing.cardCornerRadius)
-                    .stroke(RQColors.hairline, lineWidth: 1)
-            }
+
+        if bordered {
+            card.rqGlass(radius: 20)
+        } else {
+            card
         }
     }
 }

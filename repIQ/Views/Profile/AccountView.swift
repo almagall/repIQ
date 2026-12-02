@@ -18,8 +18,6 @@ struct AccountView: View {
                     VStack(alignment: .leading, spacing: RQSpacing.md) {
                         Text("Email")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
 
                         HStack {
@@ -48,8 +46,6 @@ struct AccountView: View {
                     VStack(alignment: .leading, spacing: RQSpacing.md) {
                         Text("Username")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
 
                         TextField("Choose a username", text: $username)
@@ -73,7 +69,7 @@ struct AccountView: View {
                                     Image(systemName: "checkmark")
                                     Text("Saved")
                                 } else {
-                                    Text("Save Username")
+                                    Text("Save username")
                                 }
                             }
                             .font(RQTypography.body)
@@ -93,8 +89,6 @@ struct AccountView: View {
                     VStack(alignment: .leading, spacing: RQSpacing.md) {
                         Text("Password")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
 
                         Text("A password reset link will be sent to your email address.")
@@ -107,7 +101,7 @@ struct AccountView: View {
                             HStack {
                                 Image(systemName: "lock.rotation")
                                     .font(.system(size: 14))
-                                Text("Change Password")
+                                Text("Change password")
                                     .font(RQTypography.body)
                                     .fontWeight(.semibold)
                             }
@@ -142,7 +136,7 @@ struct AccountView: View {
             .padding(.bottom, RQSpacing.xxxl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -150,7 +144,7 @@ struct AccountView: View {
             username = profile?.username ?? ""
         }
         .alert("Change Password", isPresented: $showPasswordResetAlert) {
-            Button("Send Reset Link") {
+            Button("Send reset link") {
                 Task { await sendPasswordReset() }
             }
             Button("Cancel", role: .cancel) {}

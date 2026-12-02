@@ -13,10 +13,8 @@ struct AuthView: View {
                         .tracking(4)
                         .foregroundColor(RQColors.accent)
 
-                    Text("Intelligent Workout Planning")
+                    Text("Intelligent workout planning")
                         .font(RQTypography.label)
-                        .textCase(.uppercase)
-                        .tracking(2)
                         .foregroundColor(RQColors.textSecondary)
                 }
                 .padding(.top, RQSpacing.xxxl)
@@ -39,7 +37,7 @@ struct AuthView: View {
             .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .scrollDismissesKeyboard(.interactively)
     }
 }

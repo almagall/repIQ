@@ -30,10 +30,8 @@ struct SessionDetailView: View {
                     if isEditing {
                         RQCard {
                             VStack(alignment: .leading, spacing: RQSpacing.md) {
-                                Text("Workout Date")
+                                Text("Workout date")
                                     .font(RQTypography.label)
-                                    .textCase(.uppercase)
-                                    .tracking(1.5)
                                     .foregroundColor(RQColors.textSecondary)
 
                                 DatePicker("", selection: $editedDate, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
@@ -66,10 +64,8 @@ struct SessionDetailView: View {
                     // Exercise Breakdown
                     if !detail.setsByExercise.isEmpty {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
-                            Text("Exercise Breakdown")
+                            Text("Exercise breakdown")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             ForEach(detail.setsByExercise, id: \.exerciseId) { group in
@@ -83,8 +79,8 @@ struct SessionDetailView: View {
                 .padding(.bottom, RQSpacing.xxxl)
             }
         }
-        .background(RQColors.background)
-        .navigationTitle("Session Detail")
+        .rqScreenBackground()
+        .navigationTitle("Session detail")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
@@ -108,13 +104,13 @@ struct SessionDetailView: View {
                         Button {
                             showSummary = true
                         } label: {
-                            Label("View Summary", systemImage: "chart.bar.doc.horizontal")
+                            Label("View summary", systemImage: "chart.bar.doc.horizontal")
                         }
 
                         Button {
                             enterEditMode()
                         } label: {
-                            Label("Edit Workout", systemImage: "pencil")
+                            Label("Edit workout", systemImage: "pencil")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -207,8 +203,6 @@ struct SessionDetailView: View {
 
                 Text(label)
                     .font(RQTypography.label)
-                    .textCase(.uppercase)
-                    .tracking(1.5)
                     .foregroundColor(RQColors.textSecondary)
             }
             .frame(maxWidth: .infinity)
@@ -245,11 +239,11 @@ struct SessionDetailView: View {
                 HStack(spacing: RQSpacing.sm) {
                     Text("SET")
                         .frame(width: 30, alignment: .center)
-                    Text("TYPE")
+                    Text("Type")
                         .frame(width: 40, alignment: .center)
                     Text("LBS")
                         .frame(width: 56, alignment: .center)
-                    Text("REPS")
+                    Text("Reps")
                         .frame(width: 40, alignment: .center)
                     Text("RPE")
                         .frame(width: 40, alignment: .center)

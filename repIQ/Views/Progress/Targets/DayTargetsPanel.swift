@@ -224,7 +224,6 @@ private struct ExerciseTargetRow: View {
     private var modeChip: some View {
         Text(exercise.trainingMode == .strength ? "STR" : "HYP")
             .font(.system(size: 8, weight: .bold))
-            .tracking(0.6)
             .foregroundColor(modeColor)
             .padding(.horizontal, RQSpacing.sm)
             .padding(.vertical, 2)

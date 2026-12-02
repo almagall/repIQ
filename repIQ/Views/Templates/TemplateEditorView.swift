@@ -16,10 +16,8 @@ struct TemplateEditorView: View {
                 RQCard {
                     VStack(alignment: .leading, spacing: RQSpacing.lg) {
                         HStack {
-                            Text("Template Info")
+                            Text("Template info")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             Spacer()
@@ -53,10 +51,8 @@ struct TemplateEditorView: View {
                 // Workout Days — always visible
                 VStack(alignment: .leading, spacing: RQSpacing.md) {
                     HStack {
-                        Text("Workout Days")
+                        Text("Workout days")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         Spacer()
                         Button {
@@ -108,7 +104,7 @@ struct TemplateEditorView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(viewModel.isSaved ? viewModel.templateName : "New Template")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)

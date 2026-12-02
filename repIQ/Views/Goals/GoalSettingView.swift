@@ -11,7 +11,7 @@ struct GoalSettingView: View {
             if viewModel.activeGoals.isEmpty && !viewModel.isLoading {
                 EmptyStateView(
                     icon: "target",
-                    title: "No Goals Set",
+                    title: "No goals set",
                     message: "Set a training goal to track your progress and stay motivated.",
                     buttonTitle: "Set a Goal"
                 ) {
@@ -28,8 +28,6 @@ struct GoalSettingView: View {
                         if !viewModel.completedGoals.isEmpty {
                             Text("Completed")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, RQSpacing.md)
@@ -46,7 +44,7 @@ struct GoalSettingView: View {
                 }
             }
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Goals")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -98,7 +96,7 @@ struct GoalSettingView: View {
                         HStack(spacing: RQSpacing.sm) {
                             // Goal type badge
                             Text(goal.goalTypeBadge)
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(RQFont.outfit(10, .semibold))
                                 .foregroundColor(RQColors.accent)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -122,7 +120,7 @@ struct GoalSettingView: View {
                         let pace = goal.paceStatus
                         if pace != .noDate {
                             Text(pace.label)
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .font(RQFont.outfit(10, .semibold))
                                 .foregroundColor(pace.color)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -149,7 +147,7 @@ struct GoalSettingView: View {
 
                     HStack {
                         Text("\(Int(goal.progress * 100))%")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .font(RQFont.outfit(11, .semibold))
                             .foregroundColor(RQColors.accent)
 
                         if !goal.isCompleted && goal.delta > 0 {
@@ -163,7 +161,7 @@ struct GoalSettingView: View {
                         // Milestone label
                         if let milestone = goal.milestoneLabel, !goal.isCompleted {
                             Text(milestone)
-                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .font(RQFont.outfit(10, .medium))
                                 .foregroundColor(RQColors.textSecondary)
                                 .italic()
                         }
@@ -182,11 +180,11 @@ struct GoalSettingView: View {
                     HStack(spacing: RQSpacing.xs) {
                         Image(systemName: "clock")
                             .font(.system(size: 11))
-                            .foregroundColor(goal.isOverdue ? .red : RQColors.textTertiary)
+                            .foregroundColor(goal.isOverdue ? RQColors.stateBacking : RQColors.textTertiary)
 
                         Text(timeDisplay)
                             .font(RQTypography.caption)
-                            .foregroundColor(goal.isOverdue ? .red : RQColors.textTertiary)
+                            .foregroundColor(goal.isOverdue ? RQColors.stateBacking : RQColors.textTertiary)
 
                         if let targetDate = goal.targetDate {
                             Text("(\(targetDate, style: .date))")
@@ -202,12 +200,12 @@ struct GoalSettingView: View {
                 Button {
                     Task { await viewModel.syncGoalProgress(goal) }
                 } label: {
-                    Label("Sync Progress", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Sync progress", systemImage: "arrow.triangle.2.circlepath")
                 }
                 Button(role: .destructive) {
                     Task { await viewModel.abandonGoal(goal) }
                 } label: {
-                    Label("Abandon Goal", systemImage: "xmark.circle")
+                    Label("Abandon goal", systemImage: "xmark.circle")
                 }
             }
             Button(role: .destructive) {
@@ -254,10 +252,8 @@ struct CreateGoalView: View {
                     // Goal Type
                     RQCard {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
-                            Text("Goal Type")
+                            Text("Goal type")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             ForEach([GoalType.weight, .reps, .consistency], id: \.self) { type in
@@ -291,10 +287,8 @@ struct CreateGoalView: View {
                         RQCard {
                             VStack(alignment: .leading, spacing: RQSpacing.md) {
                                 HStack {
-                                    Text("Weight Goal Type")
+                                    Text("Weight goal type")
                                         .font(RQTypography.label)
-                                        .textCase(.uppercase)
-                                        .tracking(1.5)
                                         .foregroundColor(RQColors.textSecondary)
 
                                     Spacer()
@@ -307,7 +301,7 @@ struct CreateGoalView: View {
                                         isEstimated1RM = false
                                         fetchCurrentBest()
                                     } label: {
-                                        Text("Actual Weight")
+                                        Text("Actual weight")
                                             .font(RQTypography.caption)
                                             .fontWeight(.semibold)
                                             .foregroundColor(!isEstimated1RM ? .white : RQColors.textSecondary)
@@ -346,8 +340,6 @@ struct CreateGoalView: View {
                             VStack(alignment: .leading, spacing: RQSpacing.md) {
                                 Text("Exercise")
                                     .font(RQTypography.label)
-                                    .textCase(.uppercase)
-                                    .tracking(1.5)
                                     .foregroundColor(RQColors.textSecondary)
 
                                 // Tab toggle: My Exercises vs All Exercises
@@ -355,7 +347,7 @@ struct CreateGoalView: View {
                                     Button {
                                         exercisePickerTab = 0
                                     } label: {
-                                        Text("My Exercises")
+                                        Text("My exercises")
                                             .font(RQTypography.caption)
                                             .fontWeight(.semibold)
                                             .foregroundColor(exercisePickerTab == 0 ? .white : RQColors.textSecondary)
@@ -367,7 +359,7 @@ struct CreateGoalView: View {
                                     Button {
                                         exercisePickerTab = 1
                                     } label: {
-                                        Text("All Exercises")
+                                        Text("All exercises")
                                             .font(RQTypography.caption)
                                             .fontWeight(.semibold)
                                             .foregroundColor(exercisePickerTab == 1 ? .white : RQColors.textSecondary)
@@ -469,8 +461,6 @@ struct CreateGoalView: View {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
                             Text("Target")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             HStack {
@@ -494,10 +484,8 @@ struct CreateGoalView: View {
                     RQCard {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
                             Toggle(isOn: $hasTargetDate) {
-                                Text("Target Date")
+                                Text("Target date")
                                     .font(RQTypography.label)
-                                    .textCase(.uppercase)
-                                    .tracking(1.5)
                                     .foregroundColor(RQColors.textSecondary)
                             }
                             .tint(RQColors.accent)
@@ -520,8 +508,8 @@ struct CreateGoalView: View {
                 .padding(.top, RQSpacing.lg)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
-            .navigationTitle("New Goal")
+            .rqScreenBackground()
+            .navigationTitle("New goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -577,7 +565,7 @@ struct CreateGoalView: View {
                     .font(.system(size: 48))
                     .foregroundColor(RQColors.success)
 
-                Text("Goal Created")
+                Text("Goal created")
                     .font(RQTypography.title2)
                     .foregroundColor(RQColors.textPrimary)
 

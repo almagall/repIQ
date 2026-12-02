@@ -19,7 +19,7 @@ struct TemplateListView: View {
                     ScrollView {
                         EmptyStateView(
                             icon: "rectangle.stack.badge.plus",
-                            title: "No Templates Yet",
+                            title: "No templates yet",
                             message: "Create your own custom template or browse proven workout programs to get started.",
                             buttonTitle: "Get Started"
                         ) {
@@ -64,7 +64,7 @@ struct TemplateListView: View {
                     }
                 }
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle("Templates")
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -78,10 +78,10 @@ struct TemplateListView: View {
                 }
             }
             .alert("New Template", isPresented: $showNewTemplateOptions) {
-                Button("Custom Template") {
+                Button("Custom template") {
                     showCreateTemplate = true
                 }
-                Button("Browse Programs") {
+                Button("Browse programs") {
                     showProgramBrowser = true
                 }
                 Button("Cancel", role: .cancel) {}

@@ -37,7 +37,7 @@ struct TrainingMaxCard: View {
                 Image(systemName: "scope")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(RQColors.accent)
-                Text("TRAINING MAX")
+                Text("Training max")
                     .rqLabel()
                     .foregroundColor(RQColors.accent)
             }
@@ -123,7 +123,7 @@ struct TrainingMaxCard: View {
                             .font(.system(size: 13, weight: .bold))
                     }
                     Text(trainingMax.map { "Start \(WaveProgression.wave(at: waveIndex).name) week at TM \(format($0))" } ?? "Enter a max to start")
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .font(RQFont.outfit(15, .semibold)).monospacedDigit()
                 }
                 .foregroundColor(RQColors.background)
                 .frame(maxWidth: .infinity)
