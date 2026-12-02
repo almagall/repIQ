@@ -28,8 +28,8 @@ struct AvailableWeightsView: View {
             .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.vertical, RQSpacing.lg)
         }
-        .background(RQColors.background.ignoresSafeArea())
-        .navigationTitle("Available Weights")
+        .rqScreenBackground()
+        .navigationTitle("Available weights")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -46,7 +46,7 @@ struct AvailableWeightsView: View {
             : perUnit.barWeight
         return RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                Text("BARBELL JUMPS").rqLabel().foregroundColor(RQColors.textTertiary)
+                Text("Barbell jumps").rqLabel().foregroundColor(RQColors.textTertiary)
                 Text("\(format(jump)) \(unit.displayName)")
                     .font(RQTypography.title2)
                     .foregroundColor(RQColors.textPrimary)
@@ -62,7 +62,7 @@ struct AvailableWeightsView: View {
     private var platesCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.md) {
-                header("PLATES", detail: "Turn off any your gym doesn't have.")
+                header("Plates", detail: "Turn off any your gym doesn't have.")
                 FlowLayout(spacing: RQSpacing.sm) {
                     ForEach(unit.allPlates, id: \.self) { plate in
                         let isOn = perUnit.plates.contains(plate)
@@ -83,7 +83,7 @@ struct AvailableWeightsView: View {
     private var barCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.md) {
-                header("BAR", detail: "The barbell you load plates onto.")
+                header("Bar", detail: "The barbell you load plates onto.")
                 FlowLayout(spacing: RQSpacing.sm) {
                     ForEach(unit.barOptions, id: \.self) { bar in
                         chip("\(format(bar)) \(unit.symbol)", isOn: perUnit.barWeight == bar) {
@@ -98,7 +98,7 @@ struct AvailableWeightsView: View {
     private var dumbbellCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.md) {
-                header("DUMBBELLS", detail: "How far apart the dumbbells on your rack are.")
+                header("Dumbbells", detail: "How far apart the dumbbells on your rack are.")
                 FlowLayout(spacing: RQSpacing.sm) {
                     ForEach(unit.dumbbellStepOptions, id: \.self) { step in
                         chip("every \(format(step)) \(unit.symbol)", isOn: perUnit.dumbbellStep == step) {

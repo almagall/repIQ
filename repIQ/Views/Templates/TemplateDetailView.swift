@@ -32,10 +32,8 @@ struct TemplateDetailView: View {
                 // Workout Days
                 if let days = template.workoutDays, !days.isEmpty {
                     VStack(alignment: .leading, spacing: RQSpacing.md) {
-                        Text("Workout Days")
+                        Text("Workout days")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
 
                         ForEach(days) { day in
@@ -48,7 +46,7 @@ struct TemplateDetailView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -61,7 +59,7 @@ struct TemplateDetailView: View {
                                 editorViewModel.loadTemplate(template)
                             }
                     } label: {
-                        Label("Edit Template", systemImage: "pencil")
+                        Label("Edit template", systemImage: "pencil")
                     }
                     Button {
                         isDuplicating = true
@@ -70,13 +68,13 @@ struct TemplateDetailView: View {
                             isDuplicating = false
                         }
                     } label: {
-                        Label("Duplicate Template", systemImage: "doc.on.doc")
+                        Label("Duplicate template", systemImage: "doc.on.doc")
                     }
                     .disabled(isDuplicating)
                     Button(role: .destructive) {
                         showDeleteConfirmation = true
                     } label: {
-                        Label("Delete Template", systemImage: "trash")
+                        Label("Delete template", systemImage: "trash")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -105,28 +103,20 @@ struct TemplateDetailView: View {
                     ForEach(exercises) { dayExercise in
                         VStack(spacing: RQSpacing.xs) {
                             HStack(spacing: RQSpacing.md) {
-                                // Mode indicator bar
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(dayExercise.trainingMode == .hypertrophy ? RQColors.hypertrophy : RQColors.strength)
-                                    .frame(width: 3, height: 32)
+                                Text("\(dayExercise.targetSets)")
+                                    .font(RQTypography.numbersSmall)
+                                    .foregroundColor(RQColors.accentInk)
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(RQColors.accent.opacity(0.12)))
 
                                 VStack(alignment: .leading, spacing: RQSpacing.xxs) {
                                     Text(dayExercise.exercise?.name ?? "Unknown")
                                         .font(RQTypography.body)
                                         .foregroundColor(RQColors.textPrimary)
                                     HStack(spacing: RQSpacing.sm) {
-                                        Text("\(dayExercise.targetSets) sets")
-                                            .font(RQTypography.caption)
-                                            .foregroundColor(RQColors.textTertiary)
-                                        Text("·")
-                                            .foregroundColor(RQColors.textTertiary)
                                         Text(dayExercise.trainingMode.displayName)
                                             .font(RQTypography.caption)
-                                            .foregroundColor(
-                                                dayExercise.trainingMode == .hypertrophy
-                                                    ? RQColors.hypertrophy
-                                                    : RQColors.strength
-                                            )
+                                            .foregroundColor(RQColors.textSecondary)
                                         Text(schemeSummary(mode: dayExercise.trainingMode, scheme: dayExercise.setScheme, rule: dayExercise.progressionRule, repCap: dayExercise.repCap))
                                             .font(RQTypography.caption)
                                             .foregroundColor(RQColors.textTertiary)

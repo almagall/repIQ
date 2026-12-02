@@ -42,7 +42,7 @@ struct BodyProfileView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                RQButton(title: "Save Changes", isLoading: isSaving) {
+                RQButton(title: "Save changes", isLoading: isSaving) {
                     Task { await save() }
                 }
                 .padding(.top, RQSpacing.md)
@@ -51,7 +51,7 @@ struct BodyProfileView: View {
             .padding(.vertical, RQSpacing.lg)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Body & Health")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -76,9 +76,8 @@ struct BodyProfileView: View {
     private var introCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                Text("ABOUT YOU")
+                Text("About you")
                     .font(RQTypography.label)
-                    .tracking(1.5)
                     .foregroundColor(RQColors.textSecondary)
                 Text("Optional. Helps tailor recovery suggestions and unlocks future relative-strength insights. None of this is shared.")
                     .font(RQTypography.caption)
@@ -134,7 +133,7 @@ struct BodyProfileView: View {
     private var weightCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                fieldLabel("Body Weight")
+                fieldLabel("Body weight")
                 HStack {
                     TextField(weightUnit == .lbs ? "e.g. 175" : "e.g. 80", text: $weightInput)
                         .keyboardType(.decimalPad)
@@ -156,7 +155,7 @@ struct BodyProfileView: View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.sm) {
                 HStack {
-                    fieldLabel("Birth Date")
+                    fieldLabel("Birth date")
                     Spacer()
                     Toggle("", isOn: $hasBirthDate)
                         .tint(RQColors.accent)
@@ -184,7 +183,7 @@ struct BodyProfileView: View {
     private var injuriesCard: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                fieldLabel("Active Injuries")
+                fieldLabel("Active injuries")
                 Text("Tap any that apply. Used to flag risky exercises later.")
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textTertiary)
@@ -232,9 +231,8 @@ struct BodyProfileView: View {
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text.uppercased())
+        Text(text)
             .font(RQTypography.label)
-            .tracking(1.5)
             .foregroundColor(RQColors.textSecondary)
     }
 

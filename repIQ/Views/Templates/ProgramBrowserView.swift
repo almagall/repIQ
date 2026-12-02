@@ -37,8 +37,8 @@ struct ProgramBrowserView: View {
             }
             .padding(.top, RQSpacing.lg)
         }
-        .background(RQColors.background)
-        .navigationTitle("Browse Programs")
+        .rqScreenBackground()
+        .navigationTitle("Browse programs")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
@@ -83,9 +83,8 @@ struct ProgramBrowserView: View {
             }
         }()
 
-        return Text(category.displayName.uppercased())
+        return Text(category.displayName)
             .font(RQTypography.label)
-            .tracking(0.5)
             .foregroundColor(color)
             .padding(.horizontal, RQSpacing.sm)
             .padding(.vertical, RQSpacing.xxs)
@@ -96,9 +95,8 @@ struct ProgramBrowserView: View {
     }
 
     private func difficultyBadge(_ difficulty: ProgramDifficulty) -> some View {
-        Text(difficulty.displayName.uppercased())
+        Text(difficulty.displayName)
             .font(RQTypography.label)
-            .tracking(0.5)
             .foregroundColor(RQColors.textTertiary)
             .padding(.horizontal, RQSpacing.sm)
             .padding(.vertical, RQSpacing.xxs)
@@ -112,8 +110,6 @@ struct ProgramBrowserView: View {
         Button(action: action) {
             Text(title)
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1)
                 .foregroundColor(isSelected ? RQColors.background : RQColors.textSecondary)
                 .padding(.horizontal, RQSpacing.md)
                 .padding(.vertical, RQSpacing.sm)

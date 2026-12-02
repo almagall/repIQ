@@ -19,11 +19,11 @@ struct ExerciseHistoryChart: View {
                     sparkline
                     HStack {
                         Text(formatWeight(snapshots.first?.bestWeight ?? 0))
-                            .font(.system(size: 9, weight: .medium, design: .rounded))
+                            .font(RQFont.outfit(9, .medium))
                             .foregroundColor(RQColors.textTertiary)
                         Spacer()
                         Text(formatWeight(snapshots.last?.bestWeight ?? 0))
-                            .font(.system(size: 9, weight: .medium, design: .rounded))
+                            .font(RQFont.outfit(9, .medium))
                             .foregroundColor(trendColor)
                     }
                 }
@@ -109,9 +109,8 @@ struct ExerciseHistoryMiniCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: RQSpacing.xs) {
-            Text("Recent Trend")
+            Text("Recent trend")
                 .font(.system(size: 10, weight: .medium))
-                .textCase(.uppercase)
                 .foregroundColor(RQColors.textTertiary)
 
             ExerciseHistoryChart(exerciseId: exerciseId)

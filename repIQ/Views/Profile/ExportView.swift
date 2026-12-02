@@ -74,8 +74,8 @@ struct ExportView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
-        .navigationTitle("Export Data")
+        .rqScreenBackground()
+        .navigationTitle("Export data")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .sheet(isPresented: $showCSVShare) {

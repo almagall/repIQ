@@ -44,14 +44,12 @@ struct WorkoutShareCard: View {
                 // Exercise list with heaviest set + PR badges
                 VStack(spacing: RQSpacing.sm) {
                     HStack {
-                        Text("EXERCISES")
+                        Text("Exercises")
                             .font(RQTypography.label)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textTertiary)
                         Spacer()
-                        Text("BEST SET")
+                        Text("Best set")
                             .font(RQTypography.label)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textTertiary)
                     }
 
@@ -71,8 +69,7 @@ struct WorkoutShareCard: View {
                 // Footer: repIQ branding
                 VStack(spacing: RQSpacing.xs) {
                     Text("repIQ")
-                        .font(.system(size: 16, weight: .black, design: .monospaced))
-                        .tracking(4)
+                        .font(RQFont.outfit(16, .semibold)).monospacedDigit()
                         .foregroundColor(RQColors.accent)
 
                     Text("Train smarter")
@@ -108,7 +105,6 @@ struct WorkoutShareCard: View {
 
             Text(label)
                 .font(RQTypography.label)
-                .tracking(1)
                 .foregroundColor(RQColors.textSecondary)
         }
         .frame(maxWidth: .infinity)
@@ -142,7 +138,7 @@ struct WorkoutShareCard: View {
                             Image(systemName: "trophy.fill")
                                 .font(.system(size: 7))
                             Text(pr.recordType.shortLabel)
-                                .font(.system(size: 7, weight: .black, design: .monospaced))
+                                .font(RQFont.outfit(7, .semibold)).monospacedDigit()
                         }
                         .foregroundColor(RQColors.warning)
                         .padding(.horizontal, 4)

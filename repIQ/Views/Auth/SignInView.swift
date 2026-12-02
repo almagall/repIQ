@@ -41,7 +41,7 @@ struct SignInView: View {
 
             // Sign In Button
             RQButton(
-                title: "Sign In",
+                title: "Sign in",
                 isLoading: viewModel.isLoading,
                 isDisabled: !viewModel.isFormValid
             ) {
@@ -81,7 +81,7 @@ struct SignInView: View {
                 HStack(spacing: RQSpacing.xs) {
                     Text("Don't have an account?")
                         .foregroundColor(RQColors.textSecondary)
-                    Text("Sign Up")
+                    Text("Sign up")
                         .foregroundColor(RQColors.accent)
                         .fontWeight(.semibold)
                 }

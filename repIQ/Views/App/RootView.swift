@@ -111,7 +111,7 @@ struct RootView: View {
 
     private var splashView: some View {
         ZStack {
-            RQColors.background.ignoresSafeArea()
+            RQScreenBackground()
             VStack(spacing: RQSpacing.lg) {
                 Text("repIQ")
                     .font(RQTypography.largeTitle)

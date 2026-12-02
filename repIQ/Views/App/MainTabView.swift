@@ -5,7 +5,8 @@ struct MainTabView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var selectedTab = 0
+    @State private var selectedTab: RQTabBar.Tab = .home
+    @State private var showStartSheet = false
     @State private var showRecoveryAlert = false
     @State private var recoveredState: SavedWorkoutState?
 
@@ -24,11 +25,28 @@ struct MainTabView: View {
         )
     }
 
-    /// Reusable modifier that wraps a tab's content with the mini-bar.
-    @ViewBuilder
-    private func withMiniBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+    var body: some View {
+        // The system TabView keeps each tab's navigation state; its own bar is
+        // hidden in favour of RQTabBar, which can hold the centre start button.
+        TabView(selection: $selectedTab) {
+            DashboardView()
+                .toolbar(.hidden, for: .tabBar)
+                .tag(RQTabBar.Tab.home)
+
+            ProgressTabView()
+                .toolbar(.hidden, for: .tabBar)
+                .tag(RQTabBar.Tab.progress)
+
+            NavigationStack { WorkoutHistoryView() }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(RQTabBar.Tab.history)
+
+            ProfileView()
+                .toolbar(.hidden, for: .tabBar)
+                .tag(RQTabBar.Tab.you)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
                 if workoutCoordinator.isMinimized, let vm = workoutCoordinator.activeViewModel {
                     WorkoutMiniBar(viewModel: vm) {
                         workoutCoordinator.expand()
@@ -37,31 +55,23 @@ struct MainTabView: View {
                     .padding(.vertical, 6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                RQTabBar(
+                    selection: $selectedTab,
+                    workoutActive: workoutCoordinator.activeViewModel != nil
+                ) {
+                    if workoutCoordinator.activeViewModel != nil {
+                        workoutCoordinator.expand()
+                    } else {
+                        showStartSheet = true
+                    }
+                }
             }
             .animation(.easeInOut(duration: 0.25), value: workoutCoordinator.isMinimized)
-    }
-
-    var body: some View {
-        // Use the legacy `.tabItem` API; mini-bar is added via safeAreaInset on
-        // each tab's root content view (see `withMiniBar`).
-        TabView(selection: $selectedTab) {
-            withMiniBar { DashboardView() }
-                .tabItem {
-                    Label("Home", systemImage: "house.fill")
-                }
-                .tag(0)
-
-            withMiniBar { ProgressTabView() }
-                .tabItem {
-                    Label("Progress", systemImage: "chart.line.uptrend.xyaxis")
-                }
-                .tag(1)
-
-            withMiniBar { ProfileView() }
-                .tabItem {
-                    Label("Profile", systemImage: "person.fill")
-                }
-                .tag(2)
+        }
+        .sheet(isPresented: $showStartSheet) {
+            StartWorkoutSheet { template, day, date in
+                workoutCoordinator.startWorkout(template: template, day: day, date: date)
+            }
         }
         .tint(RQColors.accent)
         .environment(workoutCoordinator)

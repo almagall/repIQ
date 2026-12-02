@@ -21,39 +21,50 @@ struct OnboardingView: View {
     @State private var heightInput: String = ""
     @State private var weightInput: String = ""
     @State private var selectedInjuries: Set<InjuryType> = []
+    /// Asked on the first step so every weight after it (goal presets, the
+    /// target field, body weight) is in the lifter's unit. Defaults from the
+    /// phone's region; saved on finish through `switch_weight_unit`.
+    @State private var weightUnit: WeightUnit = Locale.current.measurementSystem == .metric ? .kg : .lbs
     var onComplete: () -> Void
 
     private let totalSteps = 8
 
     var body: some View {
         ZStack {
-            RQColors.background.ignoresSafeArea()
+            RQScreenBackground()
 
             VStack(spacing: 0) {
                 // Progress indicator
                 HStack(spacing: RQSpacing.sm) {
                     ForEach(0..<totalSteps, id: \.self) { step in
                         Capsule()
-                            .fill(step <= currentStep ? RQColors.accent : RQColors.surfaceTertiary)
+                            .fill(step <= currentStep ? RQColors.accent : RQColors.track)
                             .frame(height: 4)
                     }
                 }
                 .padding(.horizontal, RQSpacing.screenHorizontal)
                 .padding(.top, RQSpacing.lg)
 
-                // Content
-                TabView(selection: $currentStep) {
-                    experienceStep.tag(0)
-                    goalStep.tag(1)
-                    frequencyStep.tag(2)
-                    programStep.tag(3)
-                    goalBuilderStep.tag(4)
-                    gymStep.tag(5)
-                    bodyStep.tag(6)
-                    howItWorksStep.tag(7)
+                // Content. One step at a time, not a paging TabView: paging let
+                // people swipe past steps that need an answer, and it fell out
+                // of sync with `currentStep` (progress bar on step 2, page on 1)
+                // when buttons were tapped mid-transition.
+                Group {
+                    switch currentStep {
+                    case 0: experienceStep
+                    case 1: goalStep
+                    case 2: frequencyStep
+                    case 3: programStep
+                    case 4: goalBuilderStep
+                    case 5: gymStep
+                    case 6: bodyStep
+                    default: howItWorksStep
+                    }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .animation(.easeInOut(duration: 0.3), value: currentStep)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(currentStep)
+                .transition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: currentStep)
             }
         }
     }
@@ -93,12 +104,23 @@ struct OnboardingView: View {
                 }
             }
 
+            HStack {
+                Text("Weights in")
+                    .font(RQTypography.subheadline)
+                    .foregroundColor(RQColors.textSecondary)
+                Spacer()
+                RQSegmented(options: [WeightUnit.lbs, .kg], selection: weightUnit, title: { $0 == .lbs ? "lb" : "kg" }) { unit in
+                    weightUnit = unit
+                    goalBuilderTargetText = ""
+                }
+                .frame(width: 150)
+            }
+
             Spacer()
 
             RQButton(title: "Continue", isDisabled: experienceLevel == nil) {
                 withAnimation { currentStep = 1 }
             }
-            .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.bottom, RQSpacing.xxxl)
         }
         .padding(.horizontal, RQSpacing.screenHorizontal)
@@ -113,7 +135,7 @@ struct OnboardingView: View {
             VStack(spacing: RQSpacing.md) {
                 Text("What's your goal?")
                     .font(RQTypography.largeTitle)
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.textPrimary)
 
                 Text("This helps us recommend the right program")
                     .font(RQTypography.subheadline)
@@ -145,7 +167,6 @@ struct OnboardingView: View {
                     withAnimation { currentStep = 2 }
                 }
             }
-            .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.bottom, RQSpacing.xxxl)
         }
         .padding(.horizontal, RQSpacing.screenHorizontal)
@@ -158,9 +179,9 @@ struct OnboardingView: View {
             Spacer()
 
             VStack(spacing: RQSpacing.md) {
-                Text("How Often Can You Train?")
+                Text("How often can you train?")
                     .font(RQTypography.largeTitle)
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.textPrimary)
                     .multilineTextAlignment(.center)
 
                 Text("We'll match programs to your schedule")
@@ -177,7 +198,8 @@ struct OnboardingView: View {
                             icon: option.icon,
                             title: option.title,
                             subtitle: option.subtitle,
-                            isSelected: trainingDaysPerWeek == option.days
+                            isSelected: trainingDaysPerWeek == option.days,
+                            badgeText: "\(option.days)"
                         )
                     }
                 }
@@ -193,7 +215,6 @@ struct OnboardingView: View {
                     withAnimation { currentStep = 3 }
                 }
             }
-            .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.bottom, RQSpacing.xxxl)
         }
         .padding(.horizontal, RQSpacing.screenHorizontal)
@@ -204,9 +225,9 @@ struct OnboardingView: View {
     private var programStep: some View {
         VStack(spacing: RQSpacing.lg) {
             VStack(spacing: RQSpacing.md) {
-                Text("Pick a Program")
+                Text("Pick a program")
                     .font(RQTypography.largeTitle)
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.textPrimary)
                     .padding(.top, RQSpacing.xxxl)
 
                 Text("Sorted by best fit for your schedule and level")
@@ -258,9 +279,9 @@ struct OnboardingView: View {
             VStack(spacing: RQSpacing.xl) {
                 // Header
                 VStack(spacing: RQSpacing.md) {
-                    Text("Set a Goal")
+                    Text("Set a goal")
                         .font(RQTypography.largeTitle)
-                        .foregroundColor(RQColors.accent)
+                        .foregroundColor(RQColors.textPrimary)
                         .padding(.top, RQSpacing.xxxl)
 
                     Text("Give yourself something to chase — you can adjust it anytime")
@@ -271,10 +292,9 @@ struct OnboardingView: View {
 
                 // Quick example chips
                 VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                    Text("QUICK EXAMPLES")
-                        .font(.system(size: 11, weight: .semibold))
+                    Text("Quick examples")
+                        .font(RQFont.outfit(11, .semibold))
                         .foregroundColor(RQColors.textTertiary)
-                        .kerning(1)
                         .padding(.horizontal, 2)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -287,7 +307,7 @@ struct OnboardingView: View {
                                         Image(systemName: preset.icon)
                                             .font(.system(size: 11, weight: .semibold))
                                         Text(preset.title)
-                                            .font(.system(size: 13, weight: .medium))
+                                            .font(RQFont.outfit(13, .medium))
                                     }
                                     .foregroundColor(RQColors.accent)
                                     .padding(.horizontal, RQSpacing.md)
@@ -306,54 +326,49 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: RQSpacing.lg) {
                     // Goal type selector
                     HStack(spacing: RQSpacing.sm) {
-                        goalTypeButton(type: .weight, label: "Lift a Weight", icon: "scalemass.fill")
-                        goalTypeButton(type: .consistency, label: "Stay Consistent", icon: "calendar")
+                        goalTypeButton(type: .weight, label: "Lift a weight", icon: "scalemass.fill")
+                        goalTypeButton(type: .consistency, label: "Stay consistent", icon: "calendar")
                     }
 
                     // Fields
                     if goalBuilderType == .weight {
                         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                            Text("EXERCISE")
-                                .font(.system(size: 11, weight: .semibold))
+                            Text("Exercise")
+                                .font(RQFont.outfit(11, .semibold))
                                 .foregroundColor(RQColors.textTertiary)
-                                .kerning(1)
 
                             TextField("e.g. Barbell Bench Press", text: $goalBuilderExercise)
                                 .font(RQTypography.body)
                                 .foregroundColor(RQColors.textPrimary)
                                 .padding(RQSpacing.md)
-                                .background(RQColors.surfaceTertiary)
-                                .cornerRadius(RQRadius.small)
+                                .rqGlass(radius: 14)
                         }
 
                         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                            Text("TARGET WEIGHT")
-                                .font(.system(size: 11, weight: .semibold))
+                            Text("Target weight")
+                                .font(RQFont.outfit(11, .semibold))
                                 .foregroundColor(RQColors.textTertiary)
-                                .kerning(1)
 
                             HStack(spacing: RQSpacing.sm) {
-                                TextField("e.g. 225", text: $goalBuilderTargetText)
+                                TextField(weightUnit == .kg ? "e.g. 100" : "e.g. 225", text: $goalBuilderTargetText)
                                     .font(RQTypography.numbersSmall)
                                     .foregroundColor(RQColors.textPrimary)
                                     .keyboardType(.decimalPad)
                                     .multilineTextAlignment(.center)
                                     .padding(RQSpacing.md)
-                                    .background(RQColors.surfaceTertiary)
-                                    .cornerRadius(RQRadius.small)
+                                    .rqGlass(radius: 14)
                                     .frame(width: 100)
 
-                                Text("lbs")
+                                Text(weightUnit.displayName)
                                     .font(RQTypography.body)
                                     .foregroundColor(RQColors.textSecondary)
                             }
                         }
                     } else {
                         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                            Text("SESSIONS PER WEEK")
-                                .font(.system(size: 11, weight: .semibold))
+                            Text("Sessions per week")
+                                .font(RQFont.outfit(11, .semibold))
                                 .foregroundColor(RQColors.textTertiary)
-                                .kerning(1)
 
                             HStack(spacing: RQSpacing.sm) {
                                 ForEach(2...6, id: \.self) { days in
@@ -366,13 +381,12 @@ struct OnboardingView: View {
                                                 .fontWeight(.bold)
                                                 .foregroundColor(goalBuilderDaysPerWeek == days ? RQColors.accent : RQColors.textSecondary)
                                             Text("days")
-                                                .font(.system(size: 10))
+                                                .font(RQFont.outfit(10, .regular))
                                                 .foregroundColor(RQColors.textTertiary)
                                         }
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, RQSpacing.sm)
-                                        .background(goalBuilderDaysPerWeek == days ? RQColors.accent.opacity(0.15) : RQColors.surfaceTertiary)
-                                        .cornerRadius(RQRadius.small)
+                                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(goalBuilderDaysPerWeek == days ? RQColors.accent.opacity(0.14) : RQColors.glassFill))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: RQRadius.small)
                                                 .stroke(goalBuilderDaysPerWeek == days ? RQColors.accent : Color.clear, lineWidth: 1)
@@ -384,8 +398,7 @@ struct OnboardingView: View {
                     }
                 }
                 .padding(RQSpacing.lg)
-                .background(RQColors.surfaceSecondary)
-                .cornerRadius(RQRadius.medium)
+                .rqGlass(radius: 14)
 
                 Spacer(minLength: 80)
             }
@@ -397,14 +410,14 @@ struct OnboardingView: View {
                     RQButton(title: "Back", style: .secondary) {
                         withAnimation { currentStep = 3 }
                     }
-                    RQButton(title: goalBuilderHasContent ? "Set Goal" : "Continue") {
+                    RQButton(title: goalBuilderHasContent ? "Set goal" : "Continue") {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         withAnimation { currentStep = 5 }
                     }
                 }
 
                 if !goalBuilderHasContent {
-                    Text("You can set goals anytime from the home screen")
+                    Text("You can set goals anytime from Home")
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
                 }
@@ -427,11 +440,11 @@ struct OnboardingView: View {
                     .font(.system(size: 44))
                     .foregroundColor(RQColors.accent)
 
-                Text("Set Your Gym")
+                Text("Set your gym")
                     .font(RQTypography.largeTitle)
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.textPrimary)
 
-                Text("Connect with other lifters training at the same gym. See their workouts, PRs, and add them as friends.")
+                Text("Save where you train. It shows on your profile, and you can change it anytime.")
                     .font(RQTypography.body)
                     .foregroundColor(RQColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -456,7 +469,7 @@ struct OnboardingView: View {
 
             VStack(spacing: RQSpacing.sm) {
                 if selectedGymName == nil {
-                    RQButton(title: "Find Your Gym") {
+                    RQButton(title: "Find your gym") {
                         showGymSearch = true
                     }
                 }
@@ -465,13 +478,13 @@ struct OnboardingView: View {
                     RQButton(title: "Back", style: .secondary) {
                         withAnimation { currentStep = 4 }
                     }
-                    RQButton(title: selectedGymName != nil ? "Continue" : "Skip") {
+                    RQButton(title: selectedGymName != nil ? "Continue" : "Skip", style: selectedGymName != nil ? .primary : .secondary) {
                         withAnimation { currentStep = 6 }
                     }
                 }
 
                 if selectedGymName == nil {
-                    Text("You can set your gym anytime from the profile tab")
+                    Text("You can set your gym anytime from the You tab")
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
                 }
@@ -514,11 +527,11 @@ struct OnboardingView: View {
         ScrollView {
             VStack(spacing: RQSpacing.xl) {
                 VStack(spacing: RQSpacing.md) {
-                    Text("About You")
+                    Text("About you")
                         .font(RQTypography.largeTitle)
-                        .foregroundColor(RQColors.accent)
+                        .foregroundColor(RQColors.textPrimary)
 
-                    Text("Optional. Helps tailor your training and recovery suggestions. All fields can be edited later.")
+                    Text("Optional, and you can change any of it later. Your Rep Sheet uses body weight to show your lifts relative to it.")
                         .font(RQTypography.subheadline)
                         .foregroundColor(RQColors.textSecondary)
                         .multilineTextAlignment(.center)
@@ -563,10 +576,8 @@ struct OnboardingView: View {
     @ViewBuilder
     private var bodySexPicker: some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            Text("SEX")
+            Text("Sex")
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1.5)
                 .foregroundColor(RQColors.textSecondary)
 
             HStack(spacing: RQSpacing.sm) {
@@ -577,11 +588,11 @@ struct OnboardingView: View {
                         Text(value.displayName)
                             .font(RQTypography.caption)
                             .fontWeight(.semibold)
-                            .foregroundColor(bodySex == value ? .black : RQColors.textPrimary)
+                            .foregroundColor(bodySex == value ? RQColors.accentInk : RQColors.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, RQSpacing.sm)
-                            .background(bodySex == value ? RQColors.accent : RQColors.surfaceSecondary)
-                            .cornerRadius(RQRadius.medium)
+                            .background(Capsule().fill(bodySex == value ? RQColors.accent.opacity(0.16) : RQColors.glassFill))
+                            .overlay(Capsule().strokeBorder(bodySex == value ? RQColors.accent.opacity(0.45) : RQColors.glassStroke, lineWidth: 1))
                     }
                 }
             }
@@ -591,22 +602,19 @@ struct OnboardingView: View {
     @ViewBuilder
     private var bodyHeightInput: some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            Text("HEIGHT (INCHES)")
+            Text(weightUnit == .kg ? "Height (cm)" : "Height (inches)")
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1.5)
                 .foregroundColor(RQColors.textSecondary)
 
             HStack {
-                TextField("e.g. 70", text: $heightInput)
+                TextField(weightUnit == .kg ? "e.g. 178" : "e.g. 70", text: $heightInput)
                     .keyboardType(.numberPad)
                     .font(RQTypography.body)
                     .padding(RQSpacing.md)
-                    .background(RQColors.surfaceSecondary)
-                    .cornerRadius(RQRadius.medium)
+                    .rqGlass(radius: 14)
                     .foregroundColor(RQColors.textPrimary)
 
-                Text("in")
+                Text(weightUnit == .kg ? "cm" : "in")
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textTertiary)
                     .padding(.leading, RQSpacing.xs)
@@ -617,22 +625,19 @@ struct OnboardingView: View {
     @ViewBuilder
     private var bodyWeightInput: some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            Text("BODY WEIGHT (LBS)")
+            Text("Body weight (\(weightUnit.displayName))")
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1.5)
                 .foregroundColor(RQColors.textSecondary)
 
             HStack {
-                TextField("e.g. 175", text: $weightInput)
+                TextField(weightUnit == .kg ? "e.g. 80" : "e.g. 175", text: $weightInput)
                     .keyboardType(.decimalPad)
                     .font(RQTypography.body)
                     .padding(RQSpacing.md)
-                    .background(RQColors.surfaceSecondary)
-                    .cornerRadius(RQRadius.medium)
+                    .rqGlass(radius: 14)
                     .foregroundColor(RQColors.textPrimary)
 
-                Text("lbs")
+                Text(weightUnit.displayName)
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textTertiary)
                     .padding(.leading, RQSpacing.xs)
@@ -644,10 +649,8 @@ struct OnboardingView: View {
     private var bodyBirthDatePicker: some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("BIRTH DATE")
+                Text("Birth date")
                     .font(RQTypography.label)
-                    .textCase(.uppercase)
-                    .tracking(1.5)
                     .foregroundColor(RQColors.textSecondary)
                 Spacer()
                 Toggle("", isOn: $hasBirthDate)
@@ -666,8 +669,7 @@ struct OnboardingView: View {
                 .labelsHidden()
                 .tint(RQColors.accent)
                 .padding(RQSpacing.sm)
-                .background(RQColors.surfaceSecondary)
-                .cornerRadius(RQRadius.medium)
+                .rqGlass(radius: 14)
             }
         }
     }
@@ -675,13 +677,11 @@ struct OnboardingView: View {
     @ViewBuilder
     private var bodyInjuryPicker: some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            Text("ACTIVE INJURIES")
+            Text("Active injuries")
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1.5)
                 .foregroundColor(RQColors.textSecondary)
 
-            Text("Tap any that apply. Used to flag risky exercises later.")
+            Text("Tap any that apply. Saved to your profile for your own reference.")
                 .font(RQTypography.caption)
                 .foregroundColor(RQColors.textTertiary)
 
@@ -705,11 +705,11 @@ struct OnboardingView: View {
                                 .font(RQTypography.caption)
                                 .fontWeight(.semibold)
                         }
-                        .foregroundColor(selectedInjuries.contains(injury) ? .black : RQColors.textPrimary)
+                        .foregroundColor(selectedInjuries.contains(injury) ? RQColors.accentInk : RQColors.textPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, RQSpacing.sm)
-                        .background(selectedInjuries.contains(injury) ? RQColors.accent : RQColors.surfaceSecondary)
-                        .cornerRadius(RQRadius.large)
+                        .background(Capsule().fill(selectedInjuries.contains(injury) ? RQColors.accent.opacity(0.16) : RQColors.glassFill))
+                        .overlay(Capsule().strokeBorder(selectedInjuries.contains(injury) ? RQColors.accent.opacity(0.45) : RQColors.glassStroke, lineWidth: 1))
                     }
                 }
             }
@@ -724,42 +724,41 @@ struct OnboardingView: View {
             Spacer()
 
             VStack(spacing: RQSpacing.md) {
-                Text("How repIQ Works")
+                Text("How repIQ works")
                     .font(RQTypography.largeTitle)
-                    .foregroundColor(RQColors.accent)
+                    .foregroundColor(RQColors.textPrimary)
             }
 
             VStack(spacing: RQSpacing.lg) {
                 howItWorksCard(
                     step: "1",
                     icon: "figure.strengthtraining.traditional",
-                    title: "Baseline Sessions",
-                    description: "Each exercise in your program starts without targets. Your first session per exercise is a baseline — use a weight you can control and focus on form. On a typical weekly program this means your first full week feels like an introduction. From your second session with each exercise onward, personalized targets kick in."
+                    title: "Baseline sessions",
+                    description: "Your first session with each exercise sets the baseline. Pick a weight you can control and focus on form — there's no target yet."
                 )
 
                 howItWorksCard(
                     step: "2",
                     icon: "chart.line.uptrend.xyaxis",
-                    title: "Smart Targets Appear",
-                    description: "From your second session per exercise, repIQ generates weight, rep, and RPE targets. RPE (Rate of Perceived Exertion) is a 1–10 effort scale — RPE 8 means roughly 2 reps left before failure. A target might read: 185 lbs × 8 reps @ RPE 8. Everything is calibrated to your actual performance, not generic charts."
+                    title: "Targets on every set",
+                    description: "From the second session, every working set comes prefilled with a target, like 185 × 10. Hit it and log it with one tap. Rating effort (RPE, 1–10) is optional, but it helps: an easy set earns a weight jump sooner."
                 )
 
                 howItWorksCard(
                     step: "3",
                     icon: "arrow.up.right.circle",
-                    title: "Automatic Progression",
-                    description: "The engine adapts to your goal. For hypertrophy, it adds reps first and bumps the weight once you hit your rep ceiling — a double-progression model. For strength, it drives weight up each week using ramping sets that increase load and intensity. If fatigue builds in your RPE data or performance drops, it schedules a deload week so you recover before pushing harder."
+                    title: "It moves with you",
+                    description: "Get every rep and the target moves up — a rep at a time, then more weight once you reach the top of the range. Fall short and it holds until you get there. If your lifts start slipping, repIQ suggests a lighter week, and you choose whether to take it."
                 )
             }
 
             Spacer()
 
             VStack(spacing: RQSpacing.sm) {
-                RQButton(title: "Get Started", isLoading: isCreatingTemplate) {
+                RQButton(title: "Get started", isLoading: isCreatingTemplate) {
                     Task { await completeOnboarding() }
                 }
             }
-            .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.bottom, RQSpacing.xxxl)
         }
         .padding(.horizontal, RQSpacing.screenHorizontal)
@@ -775,40 +774,48 @@ struct OnboardingView: View {
         switch (experienceLevel, trainingGoal) {
         case (.beginner, .buildMuscle), (.beginner, .both):
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 135 lbs", subtitle: "A common first strength milestone", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 135),
-                GoalPreset(icon: "scalemass.fill", title: "Squat 185 lbs", subtitle: "Build a strong foundation", goalType: .weight, exerciseName: "Barbell Squat", targetValue: 185),
+                weightPreset("Bench Press", lbs: 135, subtitle: "A common first strength milestone", exerciseName: "Barbell Bench Press"),
+                weightPreset("Squat", lbs: 185, subtitle: "Build a strong foundation", exerciseName: "Barbell Squat"),
                 GoalPreset(icon: "calendar", title: "Train 3x per week", subtitle: "Build the habit of consistency", goalType: .consistency, exerciseName: nil, targetValue: 3),
             ]
         case (.beginner, .getStronger):
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 135 lbs", subtitle: "Your first plate on each side", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 135),
-                GoalPreset(icon: "scalemass.fill", title: "Deadlift 225 lbs", subtitle: "Two plates — a real milestone", goalType: .weight, exerciseName: "Deadlift", targetValue: 225),
+                weightPreset("Bench Press", lbs: 135, subtitle: "Your first plate on each side", exerciseName: "Barbell Bench Press"),
+                weightPreset("Deadlift", lbs: 225, subtitle: "Two plates — a real milestone", exerciseName: "Deadlift"),
                 GoalPreset(icon: "calendar", title: "Train 3x per week", subtitle: "Build the habit of consistency", goalType: .consistency, exerciseName: nil, targetValue: 3),
             ]
         case (.intermediate, .buildMuscle), (.intermediate, .both):
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 225 lbs", subtitle: "Two plates — a classic benchmark", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 225),
-                GoalPreset(icon: "scalemass.fill", title: "Squat 315 lbs", subtitle: "Three plates for serious legs", goalType: .weight, exerciseName: "Barbell Squat", targetValue: 315),
+                weightPreset("Bench Press", lbs: 225, subtitle: "Two plates — a classic benchmark", exerciseName: "Barbell Bench Press"),
+                weightPreset("Squat", lbs: 315, subtitle: "Three plates for serious legs", exerciseName: "Barbell Squat"),
                 GoalPreset(icon: "calendar", title: "Train 4x per week", subtitle: "Step up your frequency", goalType: .consistency, exerciseName: nil, targetValue: 4),
             ]
         case (.intermediate, .getStronger):
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 225 lbs", subtitle: "Two plates on the bench", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 225),
-                GoalPreset(icon: "scalemass.fill", title: "Deadlift 405 lbs", subtitle: "Four plates — elite territory", goalType: .weight, exerciseName: "Deadlift", targetValue: 405),
+                weightPreset("Bench Press", lbs: 225, subtitle: "Two plates on the bench", exerciseName: "Barbell Bench Press"),
+                weightPreset("Deadlift", lbs: 405, subtitle: "Four plates — elite territory", exerciseName: "Deadlift"),
                 GoalPreset(icon: "calendar", title: "Train 4x per week", subtitle: "Consistency drives strength", goalType: .consistency, exerciseName: nil, targetValue: 4),
             ]
         case (.advanced, _):
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 315 lbs", subtitle: "Three plates — top 1% territory", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 315),
-                GoalPreset(icon: "scalemass.fill", title: "Squat 405 lbs", subtitle: "Four plates for a dominant squat", goalType: .weight, exerciseName: "Barbell Squat", targetValue: 405),
+                weightPreset("Bench Press", lbs: 315, subtitle: "Three plates — top 1% territory", exerciseName: "Barbell Bench Press"),
+                weightPreset("Squat", lbs: 405, subtitle: "Four plates for a dominant squat", exerciseName: "Barbell Squat"),
                 GoalPreset(icon: "calendar", title: "Train 5x per week", subtitle: "Maximize your training frequency", goalType: .consistency, exerciseName: nil, targetValue: 5),
             ]
         default:
             return [
-                GoalPreset(icon: "scalemass.fill", title: "Bench Press 135 lbs", subtitle: "A great first milestone", goalType: .weight, exerciseName: "Barbell Bench Press", targetValue: 135),
+                weightPreset("Bench Press", lbs: 135, subtitle: "A great first milestone", exerciseName: "Barbell Bench Press"),
                 GoalPreset(icon: "calendar", title: "Train 3x per week", subtitle: "Build the habit of consistency", goalType: .consistency, exerciseName: nil, targetValue: 3),
             ]
         }
+    }
+
+    /// Goal presets are round numbers in the lifter's unit, not conversions:
+    /// 225 lb is "two plates", and so is 100 kg (20 kg bar + 2 × 20 a side).
+    private func weightPreset(_ lift: String, lbs: Int, subtitle: String, exerciseName: String) -> GoalPreset {
+        let kg: [Int: Int] = [135: 60, 185: 80, 225: 100, 315: 140, 405: 180]
+        let value = weightUnit == .kg ? (kg[lbs] ?? Int((Double(lbs) * 0.45359237).rounded())) : lbs
+        return GoalPreset(icon: "scalemass.fill", title: "\(lift) \(value) \(weightUnit.displayName)", subtitle: subtitle, goalType: .weight, exerciseName: exerciseName, targetValue: Double(value))
     }
 
     // MARK: - Recommended Programs
@@ -863,10 +870,10 @@ struct OnboardingView: View {
     // MARK: - Training Frequency Options
 
     private let trainingFrequencyOptions: [(days: Int, icon: String, title: String, subtitle: String)] = [
-        (3, "3.circle.fill", "3 Days/Week", "Classic split — great for building the habit with plenty of recovery"),
-        (4, "4.circle.fill", "4 Days/Week", "Upper/lower or push/pull — solid balance of volume and rest"),
-        (5, "5.circle.fill", "5 Days/Week", "High frequency training — for those ready to commit"),
-        (6, "6.circle.fill", "6 Days/Week", "Push/pull/legs twice per week — maximum volume for advanced athletes"),
+        (3, "3.circle.fill", "3 days a week", "Classic split — great for building the habit with plenty of recovery"),
+        (4, "4.circle.fill", "4 days a week", "Upper/lower or push/pull — solid balance of volume and rest"),
+        (5, "5.circle.fill", "5 days a week", "High frequency training — for those ready to commit"),
+        (6, "6.circle.fill", "6 days a week", "Push/pull/legs twice per week — maximum volume for advanced athletes"),
     ]
 
     // MARK: - Goal Builder Helpers
@@ -901,11 +908,17 @@ struct OnboardingView: View {
         do {
             guard let userId = try? await supabase.auth.session.user.id else { return }
 
-            // Convert UI inputs (inches, lbs) to canonical metric storage.
+            // The unit first: the goal below is written in it. A no-op on the
+            // server when it already matches (a new profile starts in lbs).
+            try await ProfileService().switchWeightUnit(to: weightUnit)
+            WeightUnit.current = weightUnit
+
+            // Body measurements are stored metric whatever the weight unit.
+            let metric = weightUnit == .kg
             let heightCm = Double(heightInput.trimmingCharacters(in: .whitespaces))
-                .map { $0 * 2.54 }
+                .map { metric ? $0 : $0 * 2.54 }
             let weightKg = Double(weightInput.trimmingCharacters(in: .whitespaces))
-                .map { $0 * 0.45359237 }
+                .map { metric ? $0 : $0 * 0.45359237 }
             let injuriesArray = selectedInjuries.isEmpty
                 ? nil
                 : Array(selectedInjuries.map(\.rawValue)).sorted()
@@ -963,7 +976,7 @@ struct OnboardingView: View {
                 targetValue: targetValue,
                 startingValue: 0,
                 isEstimated1RM: false,
-                unit: "lbs",
+                unit: weightUnit.displayName,
                 targetDate: Calendar.current.date(byAdding: .day, value: 90, to: Date())
             )
 
@@ -998,14 +1011,13 @@ struct OnboardingView: View {
                     .font(.system(size: 20))
                     .foregroundColor(isSelected ? RQColors.accent : RQColors.textTertiary)
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(RQFont.outfit(12, .medium))
                     .foregroundColor(isSelected ? RQColors.textPrimary : RQColors.textSecondary)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(RQSpacing.md)
-            .background(isSelected ? RQColors.accent.opacity(0.1) : RQColors.surfaceTertiary)
-            .cornerRadius(RQRadius.small)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isSelected ? RQColors.accent.opacity(0.14) : RQColors.glassFill))
             .overlay(
                 RoundedRectangle(cornerRadius: RQRadius.small)
                     .stroke(isSelected ? RQColors.accent : Color.clear, lineWidth: 1)
@@ -1013,12 +1025,17 @@ struct OnboardingView: View {
         }
     }
 
-    private func onboardingOption(icon: String, title: String, subtitle: String, isSelected: Bool) -> some View {
-        HStack(spacing: RQSpacing.lg) {
-            Image(systemName: icon)
-                .font(.system(size: 24))
-                .foregroundColor(isSelected ? RQColors.accent : RQColors.textTertiary)
-                .frame(width: 40)
+    private func onboardingOption(icon: String, title: String, subtitle: String, isSelected: Bool, badgeText: String? = nil) -> some View {
+        HStack(spacing: RQSpacing.md) {
+            if let badgeText {
+                Text(badgeText)
+                    .font(RQFont.outfit(18, .medium))
+                    .foregroundColor(isSelected ? RQColors.accentLight : RQColors.textSecondary)
+                    .frame(width: 40, height: 40)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((isSelected ? RQColors.accent : Color.white).opacity(isSelected ? 0.16 : 0.06)))
+            } else {
+                RQIconBadge(systemName: icon, tint: isSelected ? RQColors.accentLight : RQColors.textSecondary, size: 40)
+            }
 
             VStack(alignment: .leading, spacing: RQSpacing.xxs) {
                 Text(title)
@@ -1034,15 +1051,10 @@ struct OnboardingView: View {
 
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 22))
-                .foregroundColor(isSelected ? RQColors.accent : RQColors.textTertiary)
+                .foregroundColor(isSelected ? RQColors.accentLight : RQColors.textTertiary)
         }
         .padding(RQSpacing.lg)
-        .background(isSelected ? RQColors.accent.opacity(0.1) : RQColors.surfaceSecondary)
-        .cornerRadius(RQRadius.medium)
-        .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.medium)
-                .stroke(isSelected ? RQColors.accent : Color.clear, lineWidth: 1)
-        )
+        .rqGlass(radius: 20, highlighted: isSelected)
     }
 
     private func programCard(_ program: ProgramDefinition, isSelected: Bool) -> some View {
@@ -1063,9 +1075,7 @@ struct OnboardingView: View {
                                 .font(RQTypography.caption)
                                 .foregroundColor(RQColors.textSecondary)
                             if program.daysPerWeek == trainingDaysPerWeek {
-                                Text("· Best fit")
-                                    .font(RQTypography.caption)
-                                    .foregroundColor(RQColors.accent)
+                                RQTag(text: "Best fit")
                             }
                         }
                     }
@@ -1083,21 +1093,14 @@ struct OnboardingView: View {
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: RQRadius.large)
-                .stroke(isSelected ? RQColors.accent : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(RQColors.accent.opacity(isSelected ? 0.5 : 0), lineWidth: 1)
         )
     }
 
     private func howItWorksCard(step: String, icon: String, title: String, description: String) -> some View {
         HStack(alignment: .top, spacing: RQSpacing.lg) {
-            ZStack {
-                Circle()
-                    .fill(RQColors.accent.opacity(0.15))
-                    .frame(width: 44, height: 44)
-                Image(systemName: icon)
-                    .font(.system(size: 18))
-                    .foregroundColor(RQColors.accent)
-            }
+            RQIconBadge(systemName: icon, size: 40)
 
             VStack(alignment: .leading, spacing: RQSpacing.xs) {
                 Text(title)
@@ -1110,9 +1113,9 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(RQSpacing.lg)
-        .background(RQColors.surfaceSecondary)
-        .cornerRadius(RQRadius.medium)
+        .rqGlass(radius: 14)
     }
 }
 
@@ -1180,7 +1183,7 @@ enum InjuryType: String, CaseIterable {
     var displayName: String {
         switch self {
         case .knee: return "Knee"
-        case .lowerBack: return "Lower Back"
+        case .lowerBack: return "Lower back"
         case .shoulder: return "Shoulder"
         case .wrist: return "Wrist"
         case .hip: return "Hip"
@@ -1207,8 +1210,8 @@ enum TrainingGoal: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .buildMuscle: return "Build Muscle"
-        case .getStronger: return "Get Stronger"
+        case .buildMuscle: return "Build muscle"
+        case .getStronger: return "Get stronger"
         case .both: return "Both"
         }
     }

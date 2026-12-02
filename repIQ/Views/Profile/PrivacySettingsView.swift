@@ -12,10 +12,8 @@ struct PrivacySettingsView: View {
             VStack(spacing: RQSpacing.lg) {
                 RQCard {
                     VStack(alignment: .leading, spacing: RQSpacing.lg) {
-                        Text("Workout Visibility")
+                        Text("Workout visibility")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
 
                         Text("Control who can see your workout activity, stats, and progress.")
@@ -64,7 +62,7 @@ struct PrivacySettingsView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)

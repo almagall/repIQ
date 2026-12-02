@@ -48,7 +48,7 @@ struct MonthlyComparisonView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Compare")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)

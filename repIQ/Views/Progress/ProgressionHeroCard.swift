@@ -87,7 +87,7 @@ struct ProgressionHeroCard: View {
                     .contentTransition(.numericText())
                     .animation(.easeOut(duration: 0.4), value: verdict.movingUp)
 
-                    Text("MOVING UP")
+                    Text("Moving up")
                         .rqLabel()
                         .foregroundColor(RQColors.textTertiary)
                 }
@@ -152,7 +152,6 @@ struct ProgressionHeroCard: View {
                 .font(.system(size: 11, weight: .bold))
             Text(verdict.isBaseline ? "BUILDING BASELINE" : verdict.headline)
                 .font(.system(size: 11, weight: .semibold))
-                .tracking(1.5)
         }
         .foregroundColor(verdict.isBaseline ? RQColors.textSecondary : verdict.trend.color)
         .padding(.bottom, RQSpacing.md)
@@ -184,7 +183,7 @@ struct ProgressionHeroCard: View {
         VStack(alignment: .leading, spacing: RQSpacing.md) {
             HStack(alignment: .firstTextBaseline, spacing: RQSpacing.md) {
                 Text("\(verdict.buildingBaseline)")
-                    .font(.system(size: 46, weight: .bold, design: .monospaced))
+                    .font(RQFont.outfit(46, .light))
                     .foregroundColor(RQColors.textPrimary)
                 Text("exercises\nlogged so far")
                     .font(RQTypography.caption)
@@ -202,9 +201,8 @@ struct ProgressionHeroCard: View {
 
     private func coachingLine(_ insight: InsightCard) -> some View {
         VStack(alignment: .leading, spacing: RQSpacing.xs) {
-            Text("NEXT UP")
+            Text("Next up")
                 .font(RQTypography.label)
-                .tracking(1.5)
                 .foregroundColor(RQColors.accent)
             Text(insight.message)
                 .font(RQTypography.caption)

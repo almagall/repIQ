@@ -36,8 +36,6 @@ struct WorkoutDayEditorView: View {
                     HStack(spacing: RQSpacing.xs) {
                         Text("Exercises")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         MultiInfoButton(
                             topics: [
@@ -48,7 +46,7 @@ struct WorkoutDayEditorView: View {
                                 ProgressExplainer.repCap,
                                 ProgressExplainer.supersets,
                             ],
-                            title: "Exercise Settings"
+                            title: "Exercise settings"
                         )
                     }
                     Spacer()
@@ -87,7 +85,7 @@ struct WorkoutDayEditorView: View {
                                         .foregroundColor(RQColors.supersetGold)
 
                                     Text("no rest")
-                                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                        .font(RQTypography.caption)
                                         .foregroundColor(RQColors.supersetGold.opacity(0.7))
 
                                     Spacer()
@@ -95,6 +93,21 @@ struct WorkoutDayEditorView: View {
                             }
                         }
                     }
+                }
+
+                if currentDay.exercises?.isEmpty == false {
+                    Button { showExercisePicker = true } label: {
+                        Label("Add exercise", systemImage: "plus")
+                            .font(RQTypography.subheadline)
+                            .foregroundColor(RQColors.accentInk)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, RQSpacing.lg)
+                            .background(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(RQColors.accent.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                            )
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     RQCard {
                         VStack(spacing: RQSpacing.md) {
@@ -117,7 +130,7 @@ struct WorkoutDayEditorView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(currentDay.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -231,7 +244,7 @@ struct WorkoutDayEditorView: View {
                 .padding(.horizontal, RQSpacing.screenHorizontal)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle("Superset")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -277,9 +290,8 @@ struct WorkoutDayEditorView: View {
         }
 
         return VStack(spacing: RQSpacing.xs) {
-            Text("SUPERSET PREVIEW")
+            Text("Superset preview")
                 .font(RQTypography.label)
-                .tracking(1)
                 .foregroundColor(RQColors.supersetGold)
 
             Text(selectedNames.joined(separator: "  \u{2192}  "))
@@ -312,10 +324,8 @@ struct WorkoutDayEditorView: View {
                     HStack(spacing: RQSpacing.xs) {
                         Image(systemName: "link")
                             .font(.system(size: 11, weight: .bold))
-                        Text("SUPERSET \(supersetLabel(group))")
+                        Text("Superset \(supersetLabel(group))")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1)
                     }
                     .foregroundColor(RQColors.supersetGold)
                     .padding(.horizontal, RQSpacing.md)
@@ -386,7 +396,7 @@ struct WorkoutDayEditorView: View {
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 14))
-                                .foregroundColor(RQColors.error)
+                                .foregroundColor(RQColors.textTertiary)
                         }
                     }
 
@@ -404,28 +414,24 @@ struct WorkoutDayEditorView: View {
                         }
                     }
 
-                    Divider().background(RQColors.surfaceTertiary)
+                    Divider().overlay(RQColors.glassDivider)
 
                     // Training mode toggle
                     HStack {
                         Text("Mode")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         Spacer()
-                        trainingModeToggle(dayExercise)
+                        trainingModeToggle(dayExercise).frame(width: 220)
                     }
 
                     if dayExercise.trainingMode == .strength {
                         HStack {
                             Text("Progression")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
                             Spacer()
-                            progressionRuleToggle(dayExercise)
+                            progressionRuleToggle(dayExercise).frame(width: 220)
                         }
                     }
 
@@ -442,21 +448,17 @@ struct WorkoutDayEditorView: View {
                         HStack {
                             Text("Sets")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
                             Spacer()
-                            setSchemeToggle(dayExercise)
+                            setSchemeToggle(dayExercise).frame(width: 220)
                         }
                     }
 
                     if dayExercise.progressionRule == .autoregulated {
                     // Target sets
                     HStack {
-                        Text("Target Sets")
+                        Text("Target sets")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         Spacer()
                         HStack(spacing: RQSpacing.md) {
@@ -495,10 +497,8 @@ struct WorkoutDayEditorView: View {
 
                     // Rep range indicator (shows effective range when capped)
                     HStack {
-                        Text("Rep Range")
+                        Text("Rep range")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         Spacer()
                         let effectiveRange = dayExercise.effectiveRepRange
@@ -509,10 +509,8 @@ struct WorkoutDayEditorView: View {
 
                     // Rep cap control
                     HStack {
-                        Text("Rep Cap")
+                        Text("Rep cap")
                             .font(RQTypography.label)
-                            .textCase(.uppercase)
-                            .tracking(1.5)
                             .foregroundColor(RQColors.textSecondary)
                         Spacer()
                         repCapControl(dayExercise)
@@ -521,14 +519,9 @@ struct WorkoutDayEditorView: View {
                 }
             }
             .overlay(
-                // Left accent bar for superset members
-                dayExercise.supersetGroup != nil
-                    ? RoundedRectangle(cornerRadius: 2)
-                        .fill(RQColors.supersetGold)
-                        .frame(width: 3)
-                        .padding(.vertical, RQSpacing.sm)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    : nil
+                // Superset members carry a gold edge rather than an accent bar.
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(RQColors.supersetGold.opacity(dayExercise.supersetGroup != nil ? 0.45 : 0), lineWidth: 1)
             )
         }
     }
@@ -618,88 +611,50 @@ struct WorkoutDayEditorView: View {
     }
 
     private func trainingModeToggle(_ dayExercise: WorkoutDayExercise) -> some View {
-        HStack(spacing: 0) {
-            ForEach(TrainingMode.allCases, id: \.self) { mode in
-                Button {
-                    Task {
-                        // Reset rep cap when changing mode (ranges differ)
-                        await viewModel.updateExerciseMode(
-                            dayExercise,
-                            trainingMode: mode,
-                            targetSets: dayExercise.targetSets,
-                            repCap: nil
-                        )
-                    }
-                } label: {
-                    Text(mode.displayName)
-                        .font(RQTypography.caption)
-                        .foregroundColor(dayExercise.trainingMode == mode ? RQColors.background : RQColors.textSecondary)
-                        .padding(.horizontal, RQSpacing.md)
-                        .padding(.vertical, RQSpacing.sm)
-                        .background(dayExercise.trainingMode == mode ? modeColor(mode) : RQColors.surfaceTertiary)
-                }
+        RQSegmented(options: TrainingMode.allCases, selection: dayExercise.trainingMode, title: { $0.displayName }) { mode in
+            Task {
+                // Reset rep cap when changing mode (ranges differ)
+                await viewModel.updateExerciseMode(
+                    dayExercise,
+                    trainingMode: mode,
+                    targetSets: dayExercise.targetSets,
+                    repCap: nil
+                )
             }
         }
-        .cornerRadius(RQRadius.small)
     }
 
     private func progressionRuleToggle(_ dayExercise: WorkoutDayExercise) -> some View {
-        HStack(spacing: 0) {
-            ForEach(ProgressionRule.allCases, id: \.self) { rule in
-                Button {
-                    Task {
-                        await viewModel.updateExerciseMode(
-                            dayExercise,
-                            trainingMode: dayExercise.trainingMode,
-                            setScheme: dayExercise.setScheme,
-                            progressionRule: rule,
-                            targetSets: rule == .wave531 ? WaveProgression.setsPerWave : dayExercise.targetSets,
-                            repCap: rule == .wave531 ? nil : dayExercise.repCap
-                        )
-                    }
-                } label: {
-                    Text(rule.displayName)
-                        .font(RQTypography.caption)
-                        .foregroundColor(dayExercise.progressionRule == rule ? RQColors.background : RQColors.textSecondary)
-                        .padding(.horizontal, RQSpacing.md)
-                        .padding(.vertical, RQSpacing.sm)
-                        .background(dayExercise.progressionRule == rule ? RQColors.strength : RQColors.surfaceTertiary)
-                }
+        RQSegmented(options: ProgressionRule.allCases, selection: dayExercise.progressionRule, title: { $0.displayName }) { rule in
+            Task {
+                await viewModel.updateExerciseMode(
+                    dayExercise,
+                    trainingMode: dayExercise.trainingMode,
+                    setScheme: dayExercise.setScheme,
+                    progressionRule: rule,
+                    targetSets: rule == .wave531 ? WaveProgression.setsPerWave : dayExercise.targetSets,
+                    repCap: rule == .wave531 ? nil : dayExercise.repCap
+                )
             }
         }
-        .cornerRadius(RQRadius.small)
     }
 
     private func setSchemeToggle(_ dayExercise: WorkoutDayExercise) -> some View {
-        HStack(spacing: 0) {
-            ForEach(SetScheme.allCases, id: \.self) { scheme in
-                Button {
-                    Task {
-                        await viewModel.updateExerciseMode(
-                            dayExercise,
-                            trainingMode: dayExercise.trainingMode,
-                            setScheme: scheme,
-                            targetSets: dayExercise.targetSets,
-                            repCap: dayExercise.repCap
-                        )
-                    }
-                } label: {
-                    Text(scheme.displayName)
-                        .font(RQTypography.caption)
-                        .foregroundColor(dayExercise.setScheme == scheme ? RQColors.background : RQColors.textSecondary)
-                        .padding(.horizontal, RQSpacing.md)
-                        .padding(.vertical, RQSpacing.sm)
-                        .background(dayExercise.setScheme == scheme ? RQColors.strength : RQColors.surfaceTertiary)
-                }
+        RQSegmented(options: SetScheme.allCases, selection: dayExercise.setScheme, title: { $0.displayName }) { scheme in
+            Task {
+                await viewModel.updateExerciseMode(
+                    dayExercise,
+                    trainingMode: dayExercise.trainingMode,
+                    setScheme: scheme,
+                    targetSets: dayExercise.targetSets,
+                    repCap: dayExercise.repCap
+                )
             }
         }
-        .cornerRadius(RQRadius.small)
     }
 
     private func modeColor(_ mode: TrainingMode) -> Color {
-        switch mode {
-        case .hypertrophy: return RQColors.hypertrophy
-        case .strength: return RQColors.strength
-        }
+        // Mode is shown by the segmented control; values read in the accent.
+        RQColors.accentInk
     }
 }

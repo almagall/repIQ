@@ -48,8 +48,8 @@ struct ExerciseSubstitutionView: View {
                     }
                 }
             }
-            .background(RQColors.background)
-            .navigationTitle("Swap Exercise")
+            .rqScreenBackground()
+            .navigationTitle("Swap exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -69,10 +69,8 @@ struct ExerciseSubstitutionView: View {
     private var currentExerciseHeader: some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                Text("REPLACING")
+                Text("Replacing")
                     .font(RQTypography.label)
-                    .textCase(.uppercase)
-                    .tracking(1.5)
                     .foregroundColor(RQColors.textTertiary)
 
                 HStack(spacing: RQSpacing.sm) {
@@ -313,8 +311,6 @@ struct ExerciseSubstitutionView: View {
         Button(action: action) {
             Text(title)
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1)
                 .foregroundColor(isSelected ? RQColors.background : RQColors.textSecondary)
                 .padding(.horizontal, RQSpacing.md)
                 .padding(.vertical, RQSpacing.sm)

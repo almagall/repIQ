@@ -31,10 +31,8 @@ struct ProgramDetailView: View {
 
                 // Workout days
                 VStack(alignment: .leading, spacing: RQSpacing.md) {
-                    Text("Workout Days")
+                    Text("Workout days")
                         .font(RQTypography.label)
-                        .textCase(.uppercase)
-                        .tracking(1.5)
                         .foregroundColor(RQColors.textSecondary)
 
                     ForEach(program.days) { day in
@@ -55,7 +53,7 @@ struct ProgramDetailView: View {
                 }
 
                 RQButton(
-                    title: "Use This Program",
+                    title: "Use this program",
                     isLoading: viewModel.isMaterializing
                 ) {
                     Task {
@@ -66,9 +64,9 @@ struct ProgramDetailView: View {
             .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.top, RQSpacing.md)
             .padding(.bottom, RQSpacing.sm)
-            .background(RQColors.background)
+            .rqScreenBackground()
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(program.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -101,7 +99,6 @@ struct ProgramDetailView: View {
                 .foregroundColor(RQColors.textPrimary)
             Text(label)
                 .font(RQTypography.label)
-                .tracking(1)
                 .foregroundColor(RQColors.textTertiary)
         }
         .frame(maxWidth: .infinity)
@@ -118,7 +115,7 @@ struct ProgramDetailView: View {
                     .foregroundColor(RQColors.success)
 
                 VStack(spacing: RQSpacing.xs) {
-                    Text("Program Added!")
+                    Text("Program added!")
                         .font(RQTypography.title2)
                         .foregroundColor(RQColors.textPrimary)
 
@@ -146,21 +143,17 @@ struct ProgramDetailView: View {
 
                 ForEach(day.exercises) { exercise in
                     HStack(spacing: RQSpacing.md) {
-                        // Mode indicator bar
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(exercise.trainingMode == .hypertrophy ? RQColors.hypertrophy : RQColors.strength)
-                            .frame(width: 3, height: 32)
+                        Text("\(exercise.targetSets)")
+                            .font(RQTypography.numbersSmall)
+                            .foregroundColor(RQColors.accentInk)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(RQColors.accent.opacity(0.12)))
 
                         VStack(alignment: .leading, spacing: RQSpacing.xxs) {
                             Text(exercise.exerciseName)
                                 .font(RQTypography.body)
                                 .foregroundColor(RQColors.textPrimary)
                             HStack(spacing: RQSpacing.sm) {
-                                Text("\(exercise.targetSets) sets")
-                                    .font(RQTypography.caption)
-                                    .foregroundColor(RQColors.textTertiary)
-                                Text("\u{00B7}")
-                                    .foregroundColor(RQColors.textTertiary)
                                 Text(exercise.trainingMode.displayName)
                                     .font(RQTypography.caption)
                                     .foregroundColor(

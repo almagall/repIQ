@@ -11,27 +11,22 @@ import Supabase
 @main
 struct repIQApp: App {
     init() {
-        // Navigation bar — monospaced title, pure black background
+        // Transparent bars so the screen gradient runs behind them; titles in
+        // Outfit like everything else.
         let navAppearance = UINavigationBarAppearance()
-        navAppearance.configureWithOpaqueBackground()
-        navAppearance.backgroundColor = UIColor(RQColors.background)
+        navAppearance.configureWithTransparentBackground()
         navAppearance.titleTextAttributes = [
-            .foregroundColor: UIColor.white,
-            .font: UIFont.monospacedSystemFont(ofSize: 16, weight: .semibold)
+            .foregroundColor: UIColor(RQColors.textPrimary),
+            .font: UIFont(name: RQFont.Weight.medium.rawValue, size: 17) ?? .systemFont(ofSize: 17, weight: .medium)
         ]
         navAppearance.largeTitleTextAttributes = [
-            .foregroundColor: UIColor.white,
-            .font: UIFont.monospacedSystemFont(ofSize: 32, weight: .bold)
+            .foregroundColor: UIColor(RQColors.textPrimary),
+            .font: UIFont(name: RQFont.Weight.medium.rawValue, size: 30) ?? .systemFont(ofSize: 30, weight: .medium)
         ]
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
-
-        // Tab bar — pure black background
-        let tabAppearance = UITabBarAppearance()
-        tabAppearance.configureWithOpaqueBackground()
-        tabAppearance.backgroundColor = UIColor(RQColors.background)
-        UITabBar.appearance().standardAppearance = tabAppearance
-        UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
+        UINavigationBar.appearance().tintColor = UIColor(RQColors.textPrimary)
     }
 
     var body: some Scene {

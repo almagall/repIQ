@@ -106,7 +106,7 @@ struct MultiInfoSheet: View {
                 .padding(.top, RQSpacing.lg)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -154,9 +154,8 @@ struct InfoSheet: View {
                     // Key points
                     if !topic.keyPoints.isEmpty {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
-                            Text("KEY POINTS")
+                            Text("Key points")
                                 .font(RQTypography.label)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textTertiary)
 
                             ForEach(Array(topic.keyPoints.enumerated()), id: \.offset) { _, point in
@@ -177,9 +176,8 @@ struct InfoSheet: View {
                     // How to use this (actionable)
                     if let howToUse = topic.howToUse {
                         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                            Text("HOW TO USE THIS")
+                            Text("How to use this")
                                 .font(RQTypography.label)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textTertiary)
                             Text(howToUse)
                                 .font(RQTypography.callout)
@@ -193,7 +191,7 @@ struct InfoSheet: View {
                 .padding(.top, RQSpacing.lg)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
@@ -223,7 +221,7 @@ enum ProgressExplainer {
     // MARK: - Dashboard Topics
 
     static let targetsHit = Topic(
-        title: "Targets Hit",
+        title: "Targets hit",
         icon: "scope",
         explanation: "Before every working set, repIQ gives you a weight and a rep goal based on how your last session went. This is how often you met it.",
         keyPoints: [
@@ -235,7 +233,7 @@ enum ProgressExplainer {
     )
 
     static let volumeTrend = Topic(
-        title: "Volume Trend",
+        title: "Volume trend",
         icon: "chart.bar.fill",
         explanation: "Training volume (weight × reps) is the primary driver of muscle growth and strength gains. This chart shows your total weekly volume over the past 8 weeks so you can spot trends.",
         keyPoints: [
@@ -247,7 +245,7 @@ enum ProgressExplainer {
     )
 
     static let muscleBalance = Topic(
-        title: "Muscle Balance",
+        title: "Muscle balance",
         icon: "chart.pie.fill",
         explanation: "This chart breaks down your training volume by muscle group over the past 30 days. Balanced development reduces injury risk and builds a well-rounded physique.",
         keyPoints: [
@@ -259,7 +257,7 @@ enum ProgressExplainer {
     )
 
     static let effectiveReps = Topic(
-        title: "Effective Reps",
+        title: "Effective reps",
         icon: "gauge.with.dots.needle.67percent",
         explanation: "Not all reps are created equal. Research shows that the last ~5 reps before failure produce the most muscle-building stimulus. These are your 'effective reps.'",
         keyPoints: [
@@ -272,7 +270,7 @@ enum ProgressExplainer {
     )
 
     static let fractionalVolume = Topic(
-        title: "Fractional Volume",
+        title: "Fractional volume",
         icon: "arrow.triangle.branch",
         explanation: "Compound exercises like bench press don't just work the primary muscle — they also stimulate synergist muscles (e.g., triceps and shoulders). Fractional volume accounts for this by adding partial credit.",
         keyPoints: [
@@ -285,7 +283,7 @@ enum ProgressExplainer {
     )
 
     static let trainingFrequency = Topic(
-        title: "Training Frequency",
+        title: "Training frequency",
         icon: "calendar",
         explanation: "This heatmap shows your workout consistency over the past 12 weeks. Each square represents one day — brighter squares mean you trained that day.",
         keyPoints: [
@@ -312,7 +310,7 @@ enum ProgressExplainer {
     )
 
     static let volumeLandmarks = Topic(
-        title: "Volume Landmarks",
+        title: "Volume landmarks",
         icon: "ruler.fill",
         explanation: "Volume landmarks define how much weekly training volume each muscle group needs. Based on Renaissance Periodization (Dr. Mike Israetel) research, there are three key thresholds.",
         keyPoints: [
@@ -325,7 +323,7 @@ enum ProgressExplainer {
     )
 
     static let strengthPrediction = Topic(
-        title: "Strength Prediction",
+        title: "Strength prediction",
         icon: "chart.line.uptrend.xyaxis",
         explanation: "Strength predictions project your estimated 1-rep max (E1RM) forward based on your recent trend. This helps set realistic goals and track whether your programming is working.",
         keyPoints: [
@@ -340,7 +338,7 @@ enum ProgressExplainer {
     // MARK: - Phase Later Topics
 
     static let consistencyScore = Topic(
-        title: "Consistency Score",
+        title: "Consistency score",
         icon: "gauge.with.needle.fill",
         explanation: "Your consistency score is a 0–100 composite metric that measures how reliably you're training. It combines three factors: training frequency, volume stability, and recency.",
         keyPoints: [
@@ -352,7 +350,7 @@ enum ProgressExplainer {
     )
 
     static let velocity = Topic(
-        title: "Progress Velocity",
+        title: "Progress velocity",
         icon: "speedometer",
         explanation: "Velocity measures how quickly your estimated 1-rep max (E1RM) is changing week over week. It tells you whether your strength is accelerating, maintaining, or declining.",
         keyPoints: [
@@ -365,7 +363,7 @@ enum ProgressExplainer {
     )
 
     static let plateauDetection = Topic(
-        title: "Plateau Detection",
+        title: "Plateau detection",
         icon: "exclamationmark.triangle",
         explanation: "A plateau is detected when your estimated 1RM hasn't changed by more than 2% across 3 or more consecutive sessions. The system analyzes potential root causes and provides specific recommendations.",
         keyPoints: [
@@ -380,7 +378,7 @@ enum ProgressExplainer {
     // MARK: - Template Topics
 
     static let trainingMode = Topic(
-        title: "Training Mode",
+        title: "Training mode",
         icon: "figure.strengthtraining.traditional",
         explanation: "Training mode determines the rep range and RPE target the progression engine uses for this exercise. Choose the mode that matches your goal for this movement.",
         keyPoints: [
@@ -392,7 +390,7 @@ enum ProgressExplainer {
     )
 
     static let targetSets = Topic(
-        title: "Target Sets",
+        title: "Target sets",
         icon: "number.circle",
         explanation: "Target sets is the number of working sets the app will create for this exercise when you start a workout. This doesn't include warm-up or drop sets — those can be added during the workout.",
         keyPoints: [
@@ -417,7 +415,7 @@ enum ProgressExplainer {
     )
 
     static let repRange = Topic(
-        title: "Rep Range",
+        title: "Rep range",
         icon: "arrow.left.and.right",
         explanation: "The rep range is automatically set by the training mode and determines the target reps the progression engine aims for. When you hit the top of the range at manageable effort, the engine increases weight.",
         keyPoints: [
@@ -430,7 +428,7 @@ enum ProgressExplainer {
     )
 
     static let repCap = Topic(
-        title: "Rep Cap",
+        title: "Rep cap",
         icon: "arrow.up.to.line",
         explanation: "Rep cap limits the maximum reps the progression engine will target for this exercise. Without a cap, the engine uses the full rep range of the training mode (e.g., up to 15 for hypertrophy). With a cap, it triggers a weight increase sooner.",
         keyPoints: [
@@ -458,7 +456,7 @@ enum ProgressExplainer {
     // MARK: - Goal Topics
 
     static let goalWeightType = Topic(
-        title: "Weight Goal Types",
+        title: "Weight goal types",
         icon: "scalemass.fill",
         explanation: "Weight goals can track either the actual weight you lift or your estimated one-rep max (e1RM). These are fundamentally different measures of strength.",
         keyPoints: [

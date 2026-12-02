@@ -19,161 +19,40 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: RQSpacing.lg) {
-                    // Welcome card for new users
+                    header
+
                     if !hasSeenWelcomeCard && !templateListViewModel.templates.isEmpty && viewModel.totalSessionCount == 0 {
                         welcomeCard
                     }
 
-                    // Monthly Wrapped banner (1st–14th of month, prior month ready & unviewed)
+                    // Monthly Rep Sheet banner (1st–14th, prior month ready & unviewed)
                     if viewModel.shouldShowWrappedBanner, let wrapped = viewModel.priorMonthWrapped {
                         RepSheetBannerCard(wrapped: wrapped) {
                             showRepSheet = true
                         }
                     }
 
-                    // Progression answer — the screen's headline, above the CTA
-                    // so "am I progressing?" is answered before "train now".
+                    // "Am I progressing?" answered before "train now".
                     if let verdict = viewModel.progressionVerdict, !verdict.isBaseline {
-                        ProgressionHeroCard(verdict: verdict, coaching: nil, style: .ring)
+                        HomeProgressHero(verdict: verdict)
                     }
 
-                    // Quick Start
-                    QuickStartCard {
-                        if !viewModel.templates.isEmpty {
-                            showTemplatePicker = true
-                        }
+                    if let next = UpNext.pick(templates: viewModel.templates, lastSession: viewModel.recentSession) {
+                        upNextCard(template: next.template, day: next.day)
+                    } else if viewModel.templates.isEmpty, !viewModel.isLoading {
+                        templatesSection
                     }
 
-                    // My Templates
-                    templatesSection
-
-                    // Workout History
-                    NavigationLink {
-                        WorkoutHistoryView()
-                    } label: {
-                        RQCard {
-                            HStack {
-                                VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                                    Text("Workout History")
-                                        .font(RQTypography.label)
-                                        .textCase(.uppercase)
-                                        .tracking(1.5)
-                                        .foregroundColor(RQColors.textSecondary)
-
-                                    if viewModel.totalSessionCount > 0 {
-                                        Text("\(viewModel.totalSessionCount) workout\(viewModel.totalSessionCount == 1 ? "" : "s") logged")
-                                            .font(RQTypography.numbers)
-                                            .foregroundColor(RQColors.textPrimary)
-
-                                        if let session = viewModel.recentSession {
-                                            Text("Last trained \(session.completedAt?.relativeDisplay ?? "")")
-                                                .font(RQTypography.caption)
-                                                .foregroundColor(RQColors.textTertiary)
-                                        }
-                                    } else {
-                                        Text("No workouts yet")
-                                            .font(RQTypography.numbers)
-                                            .foregroundColor(RQColors.textPrimary)
-                                        Text("Complete your first workout")
-                                            .font(RQTypography.caption)
-                                            .foregroundColor(RQColors.textTertiary)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 24))
-                                    .foregroundColor(RQColors.accent)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(RQColors.textTertiary)
-                            }
-                        }
-                    }
-
-                    // Activity (Week / Calendar toggle)
                     activityCard
 
-                    // Goals
-                    NavigationLink {
-                        GoalSettingView()
-                    } label: {
-                        RQCard {
-                            VStack(alignment: .leading, spacing: RQSpacing.md) {
-                                HStack {
-                                    Text("Goals")
-                                        .font(RQTypography.label)
-                                        .textCase(.uppercase)
-                                        .tracking(1.5)
-                                        .foregroundColor(RQColors.textSecondary)
-                                    Spacer()
-                                    Image(systemName: "target")
-                                        .font(.system(size: 24))
-                                        .foregroundColor(RQColors.accent)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundColor(RQColors.textTertiary)
-                                }
-
-                                if goalViewModel.activeGoals.isEmpty {
-                                    Text("No goals yet")
-                                        .font(RQTypography.numbers)
-                                        .foregroundColor(RQColors.textPrimary)
-                                    Text("Set a goal to track your progress")
-                                        .font(RQTypography.caption)
-                                        .foregroundColor(RQColors.textTertiary)
-                                } else {
-                                    ForEach(goalViewModel.activeGoals.prefix(3)) { goal in
-                                        HStack(spacing: RQSpacing.md) {
-                                            Image(systemName: goal.goalType.icon)
-                                                .font(.system(size: 14))
-                                                .foregroundColor(RQColors.accent)
-                                                .frame(width: 20)
-
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(goal.exerciseName ?? goal.goalType.displayName)
-                                                    .font(RQTypography.caption)
-                                                    .foregroundColor(RQColors.textPrimary)
-                                                    .lineLimit(1)
-
-                                                GeometryReader { geo in
-                                                    ZStack(alignment: .leading) {
-                                                        Capsule()
-                                                            .fill(RQColors.surfaceTertiary)
-                                                            .frame(height: 4)
-                                                        Capsule()
-                                                            .fill(RQColors.accent)
-                                                            .frame(width: geo.size.width * goal.progress, height: 4)
-                                                    }
-                                                }
-                                                .frame(height: 4)
-                                            }
-
-                                            VStack(alignment: .trailing, spacing: 2) {
-                                                Text("\(Int(goal.progress * 100))%")
-                                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                                    .foregroundColor(RQColors.accent)
-
-                                                if let days = goal.daysRemaining {
-                                                    Text(days < 0 ? "Overdue" : "\(days)d left")
-                                                        .font(.system(size: 9, weight: .medium, design: .rounded))
-                                                        .foregroundColor(days < 0 ? .red : RQColors.textTertiary)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
+                    goalsCard
                 }
                 .padding(.horizontal, RQSpacing.screenHorizontal)
-                .padding(.top, RQSpacing.lg)
+                .padding(.top, RQSpacing.sm)
                 .padding(.bottom, RQSpacing.xxxl)
             }
-            .background(RQColors.background)
-            .navigationTitle("Home")
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .rqScreenBackground()
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 await viewModel.loadDashboard()
                 await goalViewModel.loadGoals()
@@ -188,10 +67,10 @@ struct DashboardView: View {
                 templatePickerSheet
             }
             .confirmationDialog("New Template", isPresented: $showNewTemplateOptions, titleVisibility: .visible) {
-                Button("Custom Template") {
+                Button("Custom template") {
                     showCreateTemplate = true
                 }
-                Button("Browse Programs") {
+                Button("Browse programs") {
                     showProgramBrowser = true
                 }
                 Button("Cancel", role: .cancel) {}
@@ -220,6 +99,116 @@ struct DashboardView: View {
 
     // MARK: - My Templates Section
 
+    // MARK: - Header
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: return "Good morning"
+        case 12..<17: return "Good afternoon"
+        default: return "Good evening"
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: RQSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(greeting)
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textSecondary)
+                Text(UpNext.pick(templates: viewModel.templates, lastSession: viewModel.recentSession).map { "\($0.day.name) day" } ?? "Ready to train")
+                    .font(RQTypography.title1)
+                    .foregroundColor(RQColors.textPrimary)
+            }
+            Spacer()
+            NavigationLink {
+                TemplateManagementView(viewModel: templateListViewModel)
+            } label: {
+                RQCircleIcon(systemName: "square.stack", size: 38)
+            }
+            .accessibilityLabel("Templates")
+        }
+        .padding(.top, RQSpacing.sm)
+    }
+
+    // MARK: - Up next
+
+    private func upNextCard(template: Template, day: WorkoutDay) -> some View {
+        HStack(spacing: RQSpacing.md) {
+            RQIconBadge(systemName: "figure.strengthtraining.traditional", size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Up next · \(template.name)")
+                    .font(RQTypography.caption)
+                    .foregroundColor(RQColors.accentInk)
+                    .lineLimit(1)
+                Text(day.name)
+                    .font(RQTypography.title3)
+                    .foregroundColor(RQColors.textPrimary)
+                Text(UpNext.summary(day))
+                    .font(RQTypography.caption)
+                    .foregroundColor(RQColors.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: RQSpacing.sm)
+            Button("Start") {
+                workoutCoordinator.startWorkout(template: template, day: day, date: Date())
+            }
+            .buttonStyle(.rqPrimaryCompact)
+        }
+        .padding(RQSpacing.md)
+        .rqGlass(radius: 22)
+    }
+
+    // MARK: - Goals
+
+    private var goalsCard: some View {
+        NavigationLink {
+            GoalSettingView()
+        } label: {
+            VStack(alignment: .leading, spacing: RQSpacing.md) {
+                HStack {
+                    Text("Goals")
+                        .font(RQTypography.headline)
+                        .foregroundColor(RQColors.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(RQColors.textTertiary)
+                }
+                if goalViewModel.activeGoals.isEmpty {
+                    Text("Set a goal to track a lift, a rep target or how often you train.")
+                        .font(RQTypography.footnote)
+                        .foregroundColor(RQColors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                } else {
+                    ForEach(goalViewModel.activeGoals.prefix(3)) { goal in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(goal.exerciseName ?? goal.goalType.displayName)
+                                    .font(RQTypography.callout)
+                                    .foregroundColor(RQColors.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                if let days = goal.daysRemaining {
+                                    Text(days < 0 ? "Overdue" : "\(days)d left")
+                                        .font(RQTypography.caption)
+                                        .foregroundColor(days < 0 ? RQColors.stateBacking : RQColors.textTertiary)
+                                }
+                                Text("\(Int(goal.progress * 100))%")
+                                    .font(RQTypography.footnote)
+                                    .monospacedDigit()
+                                    .foregroundColor(RQColors.accentInk)
+                            }
+                            RQBar(fraction: goal.progress)
+                        }
+                    }
+                }
+            }
+            .padding(RQSpacing.lg)
+            .rqGlass(radius: 22)
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private var templatesSection: some View {
         if templateListViewModel.templates.isEmpty && !templateListViewModel.isLoading {
@@ -242,7 +231,7 @@ struct DashboardView: View {
                     Button {
                         showNewTemplateOptions = true
                     } label: {
-                        Text("Get Started")
+                        Text("Get started")
                             .font(RQTypography.caption)
                             .fontWeight(.bold)
                             .foregroundColor(RQColors.background)
@@ -265,8 +254,6 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: RQSpacing.xs) {
                             Text("Templates")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             let count = templateListViewModel.templates.count
@@ -297,11 +284,9 @@ struct DashboardView: View {
         RQCard {
             VStack(spacing: RQSpacing.md) {
                 HStack {
-                    Text("Activity")
-                        .font(RQTypography.label)
-                        .textCase(.uppercase)
-                        .tracking(1.5)
-                        .foregroundColor(RQColors.textSecondary)
+                    Text("This week")
+                        .font(RQTypography.headline)
+                        .foregroundColor(RQColors.textPrimary)
 
                     Spacer()
 
@@ -350,7 +335,7 @@ struct DashboardView: View {
 
                     VStack(spacing: RQSpacing.xs) {
                         Text(dayLabels[i])
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .font(RQFont.outfit(11, .medium))
                             .foregroundColor(isToday ? RQColors.textPrimary : RQColors.textTertiary)
 
                         Circle()
@@ -417,7 +402,7 @@ struct DashboardView: View {
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     Text(dayHeaders[i])
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .font(RQFont.outfit(10, .medium))
                         .foregroundColor(RQColors.textTertiary)
                         .frame(maxWidth: .infinity)
                 }
@@ -435,7 +420,7 @@ struct DashboardView: View {
                         let dayNum = calendar.component(.day, from: date)
 
                         Text("\(dayNum)")
-                            .font(.system(size: 12, weight: isToday ? .bold : .regular, design: .rounded))
+                            .font(RQFont.outfit(12, isToday ? .semibold : .regular))
                             .foregroundColor(isToday ? .white : (isTrainingDay ? RQColors.accent : RQColors.textTertiary))
                             .frame(width: 28, height: 28)
                             .background(
@@ -522,7 +507,7 @@ struct DashboardView: View {
                         showTemplatePicker = true
                     }
                 } label: {
-                    Text("Start First Workout")
+                    Text("Start first workout")
                         .font(RQTypography.caption)
                         .fontWeight(.bold)
                         .foregroundColor(.black)
@@ -566,8 +551,8 @@ struct DashboardView: View {
                 .padding(.horizontal, RQSpacing.screenHorizontal)
                 .padding(.top, RQSpacing.lg)
             }
-            .background(RQColors.background)
-            .navigationTitle("Select Template")
+            .rqScreenBackground()
+            .navigationTitle("Select template")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {

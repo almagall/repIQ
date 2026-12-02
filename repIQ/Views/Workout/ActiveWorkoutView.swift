@@ -46,91 +46,8 @@ struct ActiveWorkoutView: View {
             }
             .animation(.spring(response: 0.35), value: viewModel.prCelebration != nil)
             .animation(.easeInOut(duration: 0.3), value: viewModel.isCompleting)
-            .background(RQColors.background)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(viewModel.dayName)
-                            .font(RQTypography.headline)
-                            .foregroundColor(RQColors.textPrimary)
-
-                        HStack(spacing: RQSpacing.xs) {
-                            Text(viewModel.elapsedDisplay)
-                                .font(RQTypography.caption)
-                                .foregroundColor(RQColors.textTertiary)
-
-                            if viewModel.isOffline {
-                                Image(systemName: "wifi.slash")
-                                    .font(.system(size: 9))
-                                    .foregroundColor(RQColors.warning)
-                            }
-
-                            if viewModel.hasPendingSets {
-                                HStack(spacing: 2) {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                        .font(.system(size: 9))
-                                    Text("\(viewModel.pendingSetCount)")
-                                        .font(.system(size: 10))
-                                }
-                                .foregroundColor(RQColors.warning)
-                            }
-                        }
-                    }
-                }
-
-                // Minimize — collapses the workout to a mini-bar so the user can
-                // navigate the rest of the app without losing their workout state.
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        coordinator.minimize()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(RQColors.textSecondary)
-                    }
-                    .accessibilityLabel("Minimize workout")
-                }
-
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button(role: .destructive) {
-                            viewModel.showAbandonConfirmation = true
-                        } label: {
-                            Label("Abandon Workout", systemImage: "xmark.circle")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(RQColors.textSecondary)
-                    }
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        viewModel.showFinishConfirmation = true
-                    } label: {
-                        if viewModel.isWorkoutComplete {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .bold))
-                                Text("Finish")
-                            }
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(RQColors.success)
-                            .cornerRadius(RQRadius.large)
-                        } else {
-                            Text("Finish")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(RQColors.textTertiary)
-                        }
-                    }
-                }
-            }
+            .rqScreenBackground()
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Finish Workout?", isPresented: $viewModel.showFinishConfirmation) {
                 Button("Finish", role: .none) {
                     Task { await viewModel.completeWorkout() }
@@ -146,17 +63,17 @@ struct ActiveWorkoutView: View {
                         onDismiss()
                     }
                 }
-                Button("Keep Going", role: .cancel) {}
+                Button("Keep going", role: .cancel) {}
             } message: {
                 Text("Your logged sets will be saved, but the session will be marked as abandoned.")
             }
             .alert("Incomplete Working Sets", isPresented: $viewModel.showIncompleteWorkingSetsAlert) {
-                Button("Continue Anyway") {
+                Button("Continue anyway") {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         viewModel.confirmPendingNavigation()
                     }
                 }
-                Button("Stay Here", role: .cancel) {
+                Button("Stay here", role: .cancel) {
                     viewModel.pendingNavigationAction = nil
                 }
             } message: {
@@ -196,11 +113,103 @@ struct ActiveWorkoutView: View {
         }
     }
 
+    // MARK: - Header
+
+    /// Minimize and the session menu on the left, day and clock in the
+    /// middle, Finish on the right. Drawn by hand rather than as toolbar
+    /// items: iOS 26 wraps toolbar items in its own glass capsules.
+    private var header: some View {
+        HStack(spacing: RQSpacing.sm) {
+            Button {
+                coordinator.minimize()
+            } label: {
+                RQCircleIcon(systemName: "chevron.down", size: 34)
+            }
+            .accessibilityLabel("Minimize workout")
+
+            Menu {
+                Button(role: .destructive) {
+                    viewModel.showAbandonConfirmation = true
+                } label: {
+                    Label("Abandon workout", systemImage: "xmark.circle")
+                }
+            } label: {
+                RQCircleIcon(systemName: "ellipsis", size: 34)
+            }
+            .accessibilityLabel("Workout options")
+
+            Spacer(minLength: 0)
+
+            VStack(spacing: 1) {
+                Text(viewModel.dayName)
+                    .font(RQTypography.headline)
+                    .foregroundColor(RQColors.textPrimary)
+                HStack(spacing: RQSpacing.xs) {
+                    Text(viewModel.elapsedDisplay)
+                        .font(RQTypography.caption)
+                        .monospacedDigit()
+                        .foregroundColor(RQColors.textSecondary)
+                    if viewModel.isOffline {
+                        Image(systemName: "wifi.slash")
+                            .font(.system(size: 9))
+                            .foregroundColor(RQColors.warning)
+                    }
+                    if viewModel.hasPendingSets {
+                        HStack(spacing: 2) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 9))
+                            Text("\(viewModel.pendingSetCount)")
+                                .font(RQTypography.caption)
+                        }
+                        .foregroundColor(RQColors.warning)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                viewModel.showFinishConfirmation = true
+            } label: {
+                // Everything logged: Finish becomes the screen's primary
+                // action; until then it stays a quiet glass pill.
+                if viewModel.isWorkoutComplete {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("Finish")
+                    }
+                    .font(RQTypography.footnote.weight(.medium))
+                    .foregroundColor(RQColors.onAccent)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
+                    .rqGlow(radius: 8, opacity: 0.4)
+                } else {
+                    Text("Finish")
+                        .font(RQTypography.footnote)
+                        .foregroundColor(RQColors.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.white.opacity(0.06)))
+                }
+            }
+            // The left side holds two buttons; balance it so the title stays
+            // centred.
+            .frame(minWidth: 76, alignment: .trailing)
+        }
+        .padding(.horizontal, RQSpacing.screenHorizontal)
+        .padding(.top, RQSpacing.xs)
+        .padding(.bottom, RQSpacing.md)
+    }
+
     // MARK: - Workout Content
 
     @ViewBuilder
     private var workoutContent: some View {
         VStack(spacing: 0) {
+            header
+
             // Workout progress bar
             if !viewModel.exercises.isEmpty {
                 workoutProgressBar
@@ -286,8 +295,7 @@ struct ActiveWorkoutView: View {
             .accessibilityLabel("Dismiss")
         }
         .padding(RQSpacing.md)
-        .background(RQColors.warning.opacity(0.08))
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
         .padding(.horizontal, RQSpacing.screenHorizontal)
         .padding(.top, RQSpacing.sm)
         .transition(.move(edge: .top).combined(with: .opacity))
@@ -332,27 +340,24 @@ struct ActiveWorkoutView: View {
                         .foregroundColor(RQColors.textSecondary)
                         .padding(.horizontal, RQSpacing.lg)
                         .padding(.vertical, RQSpacing.sm)
-                        .background(RQColors.surfaceTertiary)
-                        .cornerRadius(RQRadius.medium)
+                        .background(Capsule().fill(Color.white.opacity(0.06)))
                 }
 
                 Button {
                     withAnimation { viewModel.applyDeloadToAllExercises() }
                 } label: {
-                    Text("Apply Deload")
+                    Text("Apply deload")
                         .font(RQTypography.caption)
                         .fontWeight(.semibold)
                         .foregroundColor(RQColors.background)
                         .padding(.horizontal, RQSpacing.lg)
                         .padding(.vertical, RQSpacing.sm)
-                        .background(RQColors.accent)
-                        .cornerRadius(RQRadius.medium)
+                        .background(Capsule().fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
                 }
             }
         }
         .padding(RQSpacing.md)
-        .background(RQColors.accent.opacity(0.08))
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
         .padding(.horizontal, RQSpacing.screenHorizontal)
         .padding(.top, RQSpacing.sm)
         .transition(.move(edge: .top).combined(with: .opacity))
@@ -378,7 +383,7 @@ struct ActiveWorkoutView: View {
                     .font(.system(size: 16))
                     .foregroundColor(RQColors.warning)
 
-                Text("Recovery Recommended")
+                Text("Recovery recommended")
                     .font(RQTypography.headline)
                     .foregroundColor(RQColors.textPrimary)
 
@@ -393,7 +398,7 @@ struct ActiveWorkoutView: View {
                 Button {
                     withAnimation { viewModel.takeDeload() }
                 } label: {
-                    Text("Take Deload")
+                    Text("Take deload")
                         .font(RQTypography.caption)
                         .fontWeight(.semibold)
                         .foregroundColor(RQColors.background)
@@ -406,20 +411,18 @@ struct ActiveWorkoutView: View {
                 Button {
                     Task { await viewModel.keepProgressing() }
                 } label: {
-                    Text("Keep Progressing")
+                    Text("Keep progressing")
                         .font(RQTypography.caption)
                         .fontWeight(.semibold)
                         .foregroundColor(RQColors.textPrimary)
                         .padding(.horizontal, RQSpacing.lg)
                         .padding(.vertical, RQSpacing.sm)
-                        .background(RQColors.surfaceTertiary)
-                        .cornerRadius(RQRadius.medium)
+                        .background(Capsule().fill(Color.white.opacity(0.06)))
                 }
             }
         }
         .padding(RQSpacing.md)
-        .background(RQColors.warning.opacity(0.08))
-        .cornerRadius(RQRadius.large)
+        .rqGlass(radius: 18)
         .padding(.horizontal, RQSpacing.screenHorizontal)
         .padding(.top, RQSpacing.sm)
         .transition(.move(edge: .top).combined(with: .opacity))
@@ -450,12 +453,12 @@ struct ActiveWorkoutView: View {
                 Image(systemName: "flag.fill")
                     .font(.system(size: 13))
                     .foregroundColor(RQColors.stateHolding)
-                Text("TRAINING MAX REVIEW")
+                Text("Training max review")
                     .rqLabel()
                     .foregroundColor(RQColors.stateHolding)
                 Spacer()
                 Text("cycle done")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(RQFont.outfit(10, .regular)).monospacedDigit()
                     .foregroundColor(RQColors.textTertiary)
             }
 
@@ -475,7 +478,7 @@ struct ActiveWorkoutView: View {
                     Task { await viewModel.resolveTrainingMaxReview(exerciseIndex: viewModel.currentExerciseIndex, useBookAlternative: false) }
                 } label: {
                     Text(keepLabel)
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .font(RQFont.outfit(13, .semibold)).monospacedDigit()
                         .foregroundColor(RQColors.background)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, RQSpacing.md)
@@ -487,7 +490,7 @@ struct ActiveWorkoutView: View {
                     Task { await viewModel.resolveTrainingMaxReview(exerciseIndex: viewModel.currentExerciseIndex, useBookAlternative: true) }
                 } label: {
                     Text("Bump to \(alternative) anyway")
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .font(RQFont.outfit(13, .semibold)).monospacedDigit()
                         .foregroundColor(RQColors.textPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, RQSpacing.md)
@@ -518,10 +521,8 @@ struct ActiveWorkoutView: View {
                         viewModel.goToPreviousExercise()
                     }
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(viewModel.canGoToPrevious ? RQColors.accent : RQColors.textTertiary.opacity(0.3))
-                        .frame(width: 36, height: 36)
+                    RQCircleIcon(systemName: "chevron.left", size: 32)
+                        .opacity(viewModel.canGoToPrevious ? 1 : 0.3)
                 }
                 .disabled(!viewModel.canGoToPrevious)
 
@@ -549,19 +550,15 @@ struct ActiveWorkoutView: View {
                 } label: {
                     HStack(spacing: RQSpacing.sm) {
                         if let exercise = viewModel.currentExercise {
-                            Text("\(viewModel.currentGroupPosition + 1)/\(viewModel.allGroups.count)")
-                                .font(RQTypography.caption)
-                                .fontWeight(.semibold)
-                                .foregroundColor(RQColors.background)
-                                .padding(.horizontal, RQSpacing.sm)
-                                .padding(.vertical, RQSpacing.xxs)
-                                .background(RQColors.accent)
-                                .cornerRadius(RQRadius.small)
-
-                            Text(exercise.exerciseName)
-                                .font(RQTypography.headline)
-                                .foregroundColor(RQColors.textPrimary)
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(exercise.exerciseName)
+                                    .font(RQTypography.title3)
+                                    .foregroundColor(RQColors.textPrimary)
+                                    .lineLimit(1)
+                                Text("Exercise \(viewModel.currentGroupPosition + 1) of \(viewModel.allGroups.count)")
+                                    .font(RQTypography.caption)
+                                    .foregroundColor(RQColors.textSecondary)
+                            }
 
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 10, weight: .semibold))
@@ -581,14 +578,14 @@ struct ActiveWorkoutView: View {
                             .font(.system(size: 13))
                         if viewModel.restTimerEnabled {
                             Text(formattedRestDuration)
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .font(RQTypography.caption.weight(.medium))
+                                .monospacedDigit()
                         }
                     }
-                    .foregroundColor(viewModel.restTimerEnabled ? RQColors.accent : RQColors.textTertiary.opacity(0.4))
-                    .padding(.horizontal, RQSpacing.sm)
-                    .padding(.vertical, 6)
-                    .background(viewModel.restTimerEnabled ? RQColors.accent.opacity(0.15) : RQColors.surfaceTertiary.opacity(0.5))
-                    .cornerRadius(RQRadius.large)
+                    .foregroundColor(viewModel.restTimerEnabled ? RQColors.accentInk : RQColors.textTertiary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(viewModel.restTimerEnabled ? RQColors.accent.opacity(0.15) : Color.white.opacity(0.06)))
                 }
 
                 // Next button
@@ -597,19 +594,14 @@ struct ActiveWorkoutView: View {
                         viewModel.goToNextExercise()
                     }
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(viewModel.canGoToNext ? RQColors.accent : RQColors.textTertiary.opacity(0.3))
-                        .frame(width: 36, height: 36)
+                    RQCircleIcon(systemName: "chevron.right", size: 32)
+                        .opacity(viewModel.canGoToNext ? 1 : 0.3)
                 }
                 .disabled(!viewModel.canGoToNext)
             }
-            .padding(.horizontal, RQSpacing.sm)
-            .padding(.vertical, RQSpacing.xs)
-
-            Divider().background(RQColors.surfaceTertiary.opacity(0.5))
+            .padding(.horizontal, RQSpacing.screenHorizontal)
+            .padding(.vertical, RQSpacing.sm)
         }
-        .background(RQColors.background)
     }
 
     // MARK: - Superset Components
@@ -624,16 +616,14 @@ struct ActiveWorkoutView: View {
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(RQColors.supersetGold)
 
-            Text("SUPERSET \(groupLabel)")
+            Text("Superset \(groupLabel)")
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1)
                 .foregroundColor(RQColors.supersetGold)
 
             Spacer()
 
             Text("Round \(currentRound) of \(totalRounds)")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(RQFont.outfit(11, .semibold))
                 .foregroundColor(RQColors.supersetGold)
         }
         .padding(.horizontal, RQSpacing.md)
@@ -658,16 +648,18 @@ struct ActiveWorkoutView: View {
 
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(RQColors.surfaceTertiary.opacity(0.5))
+                Capsule()
+                    .fill(RQColors.track)
 
-                Rectangle()
-                    .fill(RQColors.accent)
+                Capsule()
+                    .fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing))
                     .frame(width: geo.size.width * progress)
+                    .rqGlow(radius: 4, opacity: 0.6)
                     .animation(.easeInOut(duration: 0.3), value: progress)
             }
         }
         .frame(height: 3)
+        .padding(.horizontal, RQSpacing.screenHorizontal)
     }
 
     // MARK: - Helpers
@@ -702,7 +694,7 @@ struct ActiveWorkoutView: View {
 
     private var workoutCompleteOverlay: some View {
         ZStack {
-            RQColors.background.ignoresSafeArea()
+            RQScreenBackground()
 
             VStack(spacing: RQSpacing.xl) {
                 Spacer()
@@ -712,7 +704,7 @@ struct ActiveWorkoutView: View {
                     .foregroundColor(RQColors.success)
                     .symbolEffect(.bounce, value: viewModel.isCompleting)
 
-                Text("Workout Complete!")
+                Text("Workout complete!")
                     .font(RQTypography.title1)
                     .foregroundColor(RQColors.textPrimary)
 
@@ -720,7 +712,7 @@ struct ActiveWorkoutView: View {
                 HStack(spacing: RQSpacing.xxxl) {
                     VStack(spacing: RQSpacing.xxs) {
                         Text(formatDuration(viewModel.completionDuration))
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
+                            .font(RQFont.outfit(20, .semibold)).monospacedDigit()
                             .foregroundColor(RQColors.textPrimary)
                         Text("Duration")
                             .font(RQTypography.caption)
@@ -729,7 +721,7 @@ struct ActiveWorkoutView: View {
 
                     VStack(spacing: RQSpacing.xxs) {
                         Text("\(viewModel.completionSets)")
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
+                            .font(RQFont.outfit(20, .semibold)).monospacedDigit()
                             .foregroundColor(RQColors.textPrimary)
                         Text("Sets")
                             .font(RQTypography.caption)

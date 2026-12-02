@@ -11,8 +11,6 @@ struct RQSectionHeader: View {
         HStack(spacing: RQSpacing.xs) {
             Text(title)
                 .font(RQTypography.label)
-                .textCase(.uppercase)
-                .tracking(1.5)
                 .foregroundColor(RQColors.textSecondary)
 
             if let infoTopic {

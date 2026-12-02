@@ -29,7 +29,7 @@ struct ExerciseTargetView: View {
                 } else {
                     EmptyStateView(
                         icon: "scope",
-                        title: "No Targets Yet",
+                        title: "No targets yet",
                         message: "Log this lift a few more times and repIQ will start prescribing — and tracking how often you hit it."
                     )
                 }
@@ -38,7 +38,7 @@ struct ExerciseTargetView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(detail?.exerciseName ?? "Exercise")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -124,9 +124,7 @@ struct ExerciseTargetView: View {
         let color = mode == .strength ? RQColors.strength : RQColors.hypertrophy
         return Text(mode == .strength ? "Strength" : "Hypertrophy")
             .font(RQTypography.sheetLabel)
-            .tracking(RQTypography.sheetLabelTracking)
-            .textCase(.uppercase)
-            .foregroundColor(color)
+                        .foregroundColor(color)
             .padding(.horizontal, RQSpacing.md)
             .padding(.vertical, RQSpacing.xs + 1)
             .background(color.opacity(0.15))
@@ -144,9 +142,7 @@ struct ExerciseTargetView: View {
                 Spacer()
                 Text(next.goingUp ? "Going up" : "Same target")
                     .font(RQTypography.sheetLabel)
-                    .tracking(RQTypography.sheetLabelTracking)
-                    .textCase(.uppercase)
-                    .foregroundColor(next.goingUp ? RQColors.stateAdvancing : RQColors.textSecondary)
+                                        .foregroundColor(next.goingUp ? RQColors.stateAdvancing : RQColors.textSecondary)
             }
 
             Text(prescriptionText(next, detail: detail))

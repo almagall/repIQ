@@ -24,10 +24,8 @@ struct GymSearchView: View {
                             .foregroundColor(RQColors.accent)
 
                         VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                            Text("Current Gym")
+                            Text("Current gym")
                                 .font(RQTypography.label)
-                                .textCase(.uppercase)
-                                .tracking(1.5)
                                 .foregroundColor(RQColors.textSecondary)
 
                             Text(gymName)
@@ -123,8 +121,8 @@ struct GymSearchView: View {
                 .padding(.top, RQSpacing.md)
             }
         }
-        .background(RQColors.background)
-        .navigationTitle("My Gym")
+        .rqScreenBackground()
+        .navigationTitle("My gym")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task {

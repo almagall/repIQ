@@ -200,7 +200,7 @@ private struct RepSheetHistorySheet: View {
                 .padding(.horizontal, RQSpacing.screenHorizontal)
                 .padding(.top, RQSpacing.lg)
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle("Past Months")
             .navigationBarTitleDisplayMode(.inline)
         }

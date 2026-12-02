@@ -21,7 +21,7 @@ struct NotificationSettingsView: View {
                             HStack {
                                 Image(systemName: "bell.fill")
                                     .foregroundColor(RQColors.accent)
-                                Text("Enable Notifications")
+                                Text("Enable notifications")
                                     .font(RQTypography.headline)
                                     .foregroundColor(RQColors.textPrimary)
                             }
@@ -52,7 +52,7 @@ struct NotificationSettingsView: View {
                         VStack(alignment: .leading, spacing: RQSpacing.md) {
                             Toggle(isOn: $workoutRemindersEnabled) {
                                 VStack(alignment: .leading, spacing: RQSpacing.xxs) {
-                                    Text("Workout Reminders")
+                                    Text("Workout reminders")
                                         .font(RQTypography.headline)
                                         .foregroundColor(RQColors.textPrimary)
                                     Text("Get reminded on your training days")
@@ -84,7 +84,7 @@ struct NotificationSettingsView: View {
                                 Divider().background(RQColors.surfaceTertiary)
 
                                 // Day selector
-                                Text("Training Days")
+                                Text("Training days")
                                     .font(RQTypography.label)
                                     .foregroundColor(RQColors.textSecondary)
 
@@ -147,7 +147,7 @@ struct NotificationSettingsView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)

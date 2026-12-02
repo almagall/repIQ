@@ -51,7 +51,7 @@ struct MonthlyReportView: View {
             .padding(.top, RQSpacing.lg)
             .padding(.bottom, RQSpacing.xxxl)
         }
-        .background(RQColors.background)
+        .rqScreenBackground()
         .navigationTitle(monthLabel(wrapped.monthStart) + " Report")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
@@ -655,7 +655,7 @@ private struct ComparePickerSheet: View {
                     }
                 }
             }
-            .background(RQColors.background)
+            .rqScreenBackground()
             .navigationTitle("Compare to…")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)

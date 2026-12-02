@@ -54,7 +54,7 @@ struct PlateBreakdownView: View {
     private func platePill(_ weight: Double) -> some View {
         let config = plateConfig(weight)
         Text(formatPlateWeight(weight))
-            .font(.system(size: 8, weight: .bold, design: .rounded))
+            .font(RQFont.outfit(8, .semibold))
             .foregroundColor(config.textColor)
             .frame(width: config.width, height: config.height)
             .background(

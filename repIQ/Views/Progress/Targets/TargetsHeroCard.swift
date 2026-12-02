@@ -76,9 +76,7 @@ struct TargetsHeroCard: View {
     private func chip(_ text: String, color: Color) -> some View {
         Text(text)
             .font(RQTypography.sheetLabel)
-            .tracking(RQTypography.sheetLabelTracking)
-            .textCase(.uppercase)
-            .foregroundColor(color)
+                        .foregroundColor(color)
             .padding(.horizontal, RQSpacing.md)
             .padding(.vertical, RQSpacing.xs + 1)
             .background(color.opacity(0.13))
