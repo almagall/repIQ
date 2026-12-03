@@ -39,12 +39,40 @@ struct WatchWorkoutState: Codable, Equatable, Sendable {
     /// Set on the last state of a workout: what the Watch does with the
     /// workout it recorded.
     var finish: Finish?
+    /// A 5/3/1 "+" set: the target reps are the minimum, log what you get.
+    var isAMRAP: Bool = false
+    /// There's an exercise after this one; the Watch can move to it.
+    var canGoNext: Bool = false
+    /// The working set just logged is waiting for "how hard was that?".
+    var awaitingRating: Bool = false
+    /// The record the set just logged set, shown once (keyed by `id`).
+    var pr: WatchPR?
+    /// The last working weight on this lift, any day — offered as a
+    /// starting point when the set has no weight yet. Never applied on its own.
+    var lastUsedWeight: Double?
+    /// Something to decide on the phone first (the welcome-back prompt).
+    var notice: String?
+    /// Working sets logged so far in the workout, for the Watch's summary.
+    var setsLogged: Int = 0
+    /// A 5/3/1 lift whose training max hasn't been set: nothing on it can be
+    /// logged until it is, and that's done on the phone.
+    var needsTrainingMax: Bool = false
 
     enum Finish: String, Codable, Sendable {
         /// Finished on the phone: save it to Health.
         case save
         /// Abandoned: throw the recording away (the phone saves nothing either).
         case discard
+    }
+
+    struct WatchPR: Codable, Equatable, Sendable, Identifiable {
+        var id: UUID
+        /// "Weight PR" / "Rep PR".
+        var title: String
+        /// "180 lb × 8".
+        var value: String
+        /// "+5 lb" / "+2 reps".
+        var delta: String?
     }
 
     static let inactive = WatchWorkoutState(
@@ -75,6 +103,14 @@ enum WatchCommand: String, Codable, Sendable {
     /// the Digital Crown dialed in. Also accepted with `logSet`, so a value
     /// still on its way is logged as shown.
     case setValues
+    /// Moves the phone to the next exercise.
+    case nextExercise
+    /// Finishes the workout (the Watch asks first).
+    case finishWorkout
+    /// Rates the set just logged; the value is in `rpe`.
+    case rate
+    /// Adds 30 seconds to the running rest.
+    case addRest
 }
 
 /// Keys of the WatchConnectivity dictionaries.
@@ -84,6 +120,7 @@ enum WatchMessageKey {
     static let error = "error"
     static let weight = "weight"
     static let reps = "reps"
+    static let rpe = "rpe"
     /// Watch → phone: the Watch is recording this session for Health, so the
     /// phone must not save a second copy.
     static let recording = "recording"

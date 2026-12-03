@@ -2,7 +2,9 @@ import SwiftUI
 import WatchKit
 
 /// One screen that follows the workout on the iPhone: the upcoming set with
-/// weight and reps steppers and a Log button, or the rest countdown.
+/// weight and reps (Digital Crown or − / +) and a Log button, the rest
+/// countdown with the effort rating, the way to the next exercise or the
+/// finish, and a summary once it's done.
 struct WorkoutRemoteView: View {
     var phone: PhoneLink
 
@@ -15,7 +17,7 @@ struct WorkoutRemoteView: View {
             } else if let restEnd = state.restEndDate, restEnd > .now {
                 RestView(state: state, restEnd: restEnd, phone: phone)
             } else {
-                setView
+                SetScreen(state: state, phone: phone)
             }
         }
         .containerBackground(WatchPalette.background.gradient, for: .navigation)
@@ -24,13 +26,20 @@ struct WorkoutRemoteView: View {
                 ToolbarItem(placement: .topBarLeading) { HeartRateBadge(recorder: phone.recorder) }
             }
         }
+        .sheet(item: Binding(get: { phone.unseenPR }, set: { _ in
+            if let pr = phone.unseenPR { phone.markSeen(pr) }
+        })) { pr in
+            PRCard(pr: pr) { phone.markSeen(pr) }
+        }
     }
 
     // MARK: - No workout
 
     @ViewBuilder
     private var idle: some View {
-        if phone.recorder.isRecording {
+        if let summary = phone.summary {
+            SummaryView(summary: summary) { phone.summary = nil }
+        } else if phone.recorder.isRecording {
             recordingWithoutWorkout
         } else {
             noWorkout
@@ -73,46 +82,86 @@ struct WorkoutRemoteView: View {
         }
         .padding()
     }
+}
 
-    // MARK: - Upcoming set
+// MARK: - Upcoming set
 
-    private var setView: some View {
+/// The set screen: header, the editor for a working set (or what to do when
+/// there's none), then — below the fold — moving on and finishing.
+private struct SetScreen: View {
+    let state: WatchWorkoutState
+    var phone: PhoneLink
+
+    @State private var confirmFinish = false
+
+    var body: some View {
         ScrollView {
             VStack(spacing: 2) {
-                VStack(spacing: 0) {
-                    Text(state.exerciseName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(headerDetail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+                Text(state.exerciseName)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
 
                 switch state.setKind {
+                case .working where state.needsTrainingMax:
+                    subtitle(state.setProgress)
+                    note("Set your training max for this lift on your iPhone first. The sets come from it.")
                 case .working:
                     SetEditor(state: state, phone: phone)
                 case .warmup:
+                    subtitle(state.setProgress)
                     note("Log warm-ups on your iPhone. The working sets come here next.")
                 case .other:
-                    if let next = state.nextExerciseName {
-                        note("Done here. Up next on your iPhone: \(next).")
+                    subtitle("All sets logged")
+                    if state.canGoNext, let next = state.nextExerciseName {
+                        primary("Next: \(next)") { phone.send(.nextExercise) }
                     } else {
-                        note("No working sets left. Finish the workout on your iPhone.")
+                        primary("Finish workout") { confirmFinish = true }
                     }
                 }
 
+                if let notice = state.notice {
+                    Text(notice)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 4)
+                }
                 if let message = phone.message {
                     Text(message)
                         .font(.caption2)
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.center)
+                        .padding(.top, 4)
+                }
+
+                // Leaving early: below the fold, so they're never hit by accident.
+                if state.setKind != .other {
+                    VStack(spacing: 6) {
+                        if state.canGoNext, let next = state.nextExerciseName {
+                            Button("Skip to \(next)") { phone.send(.nextExercise) }
+                        }
+                        Button("Finish workout") { confirmFinish = true }
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.footnote)
+                    .padding(.top, 14)
                 }
             }
             .padding(.horizontal, 4)
         }
+        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
+            Button("Finish") { phone.send(.finishWorkout) }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text(state.setsLogged == 1 ? "1 set logged." : "\(state.setsLogged) sets logged.")
+        }
+    }
+
+    private func subtitle(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
     }
 
     private func note(_ text: String) -> some View {
@@ -123,11 +172,18 @@ struct WorkoutRemoteView: View {
             .padding(.top, 6)
     }
 
-    /// "Set 2 of 4 · target 185 × 8" — the target only while it's a working set.
-    private var headerDetail: String {
-        guard state.setKind == .working, state.goalReps > 0 else { return state.setProgress }
-        let goal = state.goalWeight.map { "\(weightText($0)) × \(state.goalReps)" } ?? "\(state.goalReps) reps"
-        return "\(state.setProgress) · target \(goal)"
+    private func primary(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+        }
+        .tint(WatchPalette.accent)
+        .buttonStyle(.borderedProminent)
+        .disabled(phone.isSending)
+        .padding(.top, 8)
     }
 }
 
@@ -136,8 +192,9 @@ struct WorkoutRemoteView: View {
 /// stepped with − / +, and the Log button.
 ///
 /// Changes show at once and go to the phone as one exact value once the
-/// crown rests (`.setValues`), not as a stream of steps. Logging with a
-/// change still unsent sends it along, so the set is logged as shown.
+/// crown rests (`.setValues`), not as a stream of steps. Log always sends
+/// the values on screen, so the set is logged exactly as shown — even if
+/// the phone's copy changed a moment ago.
 private struct SetEditor: View {
     let state: WatchWorkoutState
     var phone: PhoneLink
@@ -157,6 +214,7 @@ private struct SetEditor: View {
 
     var body: some View {
         VStack(spacing: 2) {
+            header
             if !isBodyweight {
                 row(.weight, value: weightText(shownWeight), unit: state.weightUnit)
             }
@@ -173,7 +231,7 @@ private struct SetEditor: View {
         }
         .onAppear {
             sync(to: state)
-            focus = isBodyweight ? .reps : .weight
+            giveCrownDefaultFocus()
         }
         .onChange(of: state) { old, new in reconcile(old: old, new: new) }
         .onChange(of: crownWeight) { _, value in
@@ -187,6 +245,42 @@ private struct SetEditor: View {
             draftReps = reps
             scheduleCommit()
         }
+    }
+
+    /// "Set 2 of 4 · target 185 × 8", "Set 3 of 3 · 5+ reps" on a 5/3/1 "+"
+    /// set, or — on a lift with nothing prescribed — a tap to start from the
+    /// last weight used.
+    @ViewBuilder
+    private var header: some View {
+        if let last = state.lastUsedWeight, !isBodyweight, (shownWeight ?? 0) <= 0 {
+            Button {
+                focus = .weight
+                crownWeight = last
+            } label: {
+                Text("\(state.setProgress) · use \(weightText(last)) \(state.weightUnit)")
+                    .font(.caption2)
+                    .foregroundStyle(WatchPalette.accent)
+            }
+            .buttonStyle(.plain)
+        } else if state.isAMRAP {
+            Text("\(state.setProgress) · \(state.goalReps)+ · max reps")
+                .font(.caption2)
+                .foregroundStyle(WatchPalette.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        } else {
+            Text(headerDetail)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private var headerDetail: String {
+        guard state.goalReps > 0 else { return state.setProgress }
+        let goal = state.goalWeight.map { "\(weightText($0)) × \(state.goalReps)" } ?? "\(state.goalReps) reps"
+        return "\(state.setProgress) · target \(goal)"
     }
 
     private func row(_ field: CrownField, value: String, unit: String) -> some View {
@@ -236,18 +330,17 @@ private struct SetEditor: View {
         shownReps > 0 && (isBodyweight || (shownWeight ?? 0) > 0)
     }
 
+    /// On a "+" set the button reads "× 5+" until the reps are changed — the
+    /// prescribed number is the minimum, not the answer.
     private var logLabel: String {
-        if let weight = shownWeight { return "Log \(weightText(weight)) × \(shownReps)" }
-        return "Log \(shownReps) reps"
+        let plus = state.isAMRAP && draftReps == nil && shownReps == state.goalReps ? "+" : ""
+        if let weight = shownWeight { return "Log \(weightText(weight)) × \(shownReps)\(plus)" }
+        return "Log \(shownReps)\(plus) reps"
     }
 
     private func log() {
         commitTask?.cancel()
-        if draftWeight != nil || draftReps != nil {
-            phone.send(.logSet, weight: draftWeight, reps: draftReps)
-        } else {
-            phone.send(.logSet)
-        }
+        phone.send(.logSet, weight: isBodyweight ? nil : shownWeight, reps: shownReps)
     }
 
     /// Sends the dialed-in values once the crown has rested a moment.
@@ -267,11 +360,22 @@ private struct SetEditor: View {
         // Another set or exercise: anything dialed in belonged to the last one.
         if old.exerciseName != new.exerciseName || old.setProgress != new.setProgress {
             drop()
+            giveCrownDefaultFocus()
             return
         }
         if let draftWeight, draftWeight == new.weight { self.draftWeight = nil }
         if let draftReps, draftReps == new.reps { self.draftReps = nil }
         if draftWeight == nil, draftReps == nil { sync(to: new) }
+    }
+
+    /// Weight takes the crown (reps on a bodyweight lift). Set a beat after
+    /// the screen appears: set at once, it was lost when the app launched
+    /// straight into a workout.
+    private func giveCrownDefaultFocus() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            focus = isBodyweight ? .reps : .weight
+        }
     }
 
     private func drop() {
@@ -306,37 +410,83 @@ private struct CrownInput: ViewModifier {
             )
         case .reps:
             content.digitalCrownRotation(
-                $reps, from: 1, through: 100, by: 1,
+                $reps, from: 0, through: 100, by: 1,
                 sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true
             )
         }
     }
 }
 
-/// Between sets: the countdown, what's next, and Skip.
+// MARK: - Rest
+
+/// Between sets: the countdown, what's next, how hard the last set was,
+/// +30 s and Skip.
 private struct RestView: View {
     let state: WatchWorkoutState
     let restEnd: Date
     var phone: PhoneLink
 
+    @State private var confirmFinish = false
+
     var body: some View {
-        VStack(spacing: 6) {
-            Text("Rest")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text(timerInterval: Date.now...restEnd, countsDown: true)
-                .font(.system(size: 44, weight: .light))
-                .monospacedDigit()
-                .foregroundStyle(WatchPalette.accent)
-            if state.setKind == .working {
-                Text("Next: \(nextSet)")
+        ScrollView {
+            VStack(spacing: 4) {
+                Text(timerInterval: Date.now...restEnd, countsDown: true)
+                    .font(.system(size: 40, weight: .light))
+                    .monospacedDigit()
+                    .foregroundStyle(WatchPalette.accent)
+                Text(nextLine)
                     .font(.footnote)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-            }
-            Button("Skip rest") { phone.send(.skipRest) }
+                if let last = lastLine {
+                    Text(last)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                if state.awaitingRating {
+                    Text("How hard was that set?")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    HStack(spacing: 3) {
+                        ForEach(6...10, id: \.self) { rpe in
+                            Button("\(rpe)") { phone.send(.rate, rpe: Double(rpe)) }
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 30)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    Text("6 easy · 8 two left · 10 max")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+
+                HStack(spacing: 6) {
+                    Button("+30 s") { phone.send(.addRest) }
+                    Button("Skip") { phone.send(.skipRest) }
+                }
                 .buttonStyle(.bordered)
+                .font(.footnote)
                 .disabled(phone.isSending)
+                .padding(.top, 6)
+
+                // Resting after the very last set: nothing left but finishing.
+                if state.setKind != .working, !state.canGoNext {
+                    Button("Finish workout") { confirmFinish = true }
+                        .tint(WatchPalette.accent)
+                        .buttonStyle(.borderedProminent)
+                        .font(.footnote)
+                        .padding(.top, 4)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
+            Button("Finish") { phone.send(.finishWorkout) }
+            Button("Keep going", role: .cancel) {}
         }
         // The countdown runs on the Watch; when it ends, tap the wrist.
         .task(id: restEnd) {
@@ -348,9 +498,102 @@ private struct RestView: View {
         }
     }
 
-    private var nextSet: String {
-        let set = state.weight.map { "\(weightText($0)) × \(state.reps)" } ?? "\(state.reps) reps"
-        return "\(state.exerciseName) · \(set)"
+    /// "Next: Set 2 of 5 · 185 × 10", or the next exercise once this one is done.
+    private var nextLine: String {
+        guard state.setKind == .working else {
+            return state.nextExerciseName.map { "Next: \($0)" } ?? "Last exercise done"
+        }
+        var line = "Next: \(state.setProgress)"
+        if state.reps > 0 {
+            let set = state.weight.map { "\(weightText($0)) × \(state.reps)" } ?? "\(state.reps) reps"
+            line += " · \(set)\(state.isAMRAP ? "+" : "")"
+        }
+        return line
+    }
+
+    private var lastLine: String? {
+        guard state.setKind == .working, let reps = state.lastReps else { return nil }
+        let set = state.lastWeight.map { "\(weightText($0)) × \(reps)" } ?? "\(reps) reps"
+        return "Last time \(set)"
+    }
+}
+
+// MARK: - Records and the end
+
+/// A record set on the set just logged — the moment the lifter is looking
+/// at their wrist.
+private struct PRCard: View {
+    let pr: WatchWorkoutState.WatchPR
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(.yellow)
+            Text(pr.title)
+                .font(.headline)
+            Text(pr.value)
+                .font(.system(size: 22, weight: .light))
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            if let delta = pr.delta {
+                Text(delta)
+                    .font(.footnote)
+                    .foregroundStyle(.green)
+            }
+            Button("Nice", action: dismiss)
+                .tint(WatchPalette.accent)
+                .buttonStyle(.borderedProminent)
+        }
+        .onAppear {
+            WKInterfaceDevice.current().play(.success)
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                WKInterfaceDevice.current().play(.success)
+            }
+        }
+    }
+}
+
+/// After the finish: what the Watch measured.
+private struct SummaryView: View {
+    let summary: PhoneLink.FinishedSummary
+    let done: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(WatchPalette.accent)
+                Text("Workout saved")
+                    .font(.headline)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                    if let duration = summary.duration {
+                        stat("Time", Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                    }
+                    stat("Sets", "\(summary.sets)")
+                    if let bpm = summary.averageHeartRate {
+                        stat("Avg heart rate", "\(Int(bpm.rounded())) bpm")
+                    }
+                    if let kcal = summary.activeCalories, kcal > 0 {
+                        stat("Calories", "\(Int(kcal.rounded())) kcal")
+                    }
+                }
+                .font(.footnote)
+                Button("Done", action: done)
+                    .buttonStyle(.bordered)
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(value).monospacedDigit()
+        }
     }
 }
 

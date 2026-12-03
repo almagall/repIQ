@@ -5,8 +5,12 @@ import UIKit
 @Observable
 final class ActiveWorkoutViewModel {
     // MARK: - Workout State
-    var exercises: [ExerciseLogEntry] = []
-    var currentExerciseIndex: Int = 0
+    // Edits made on the phone (steppers, number pad, starting-weight chips)
+    // change these without going through `pushActivityUpdate`; the Watch
+    // must still see them, or its Log button would show one value while the
+    // phone logs another.
+    var exercises: [ExerciseLogEntry] = [] { didSet { scheduleWatchSync() } }
+    var currentExerciseIndex: Int = 0 { didSet { scheduleWatchSync() } }
     var sessionId: UUID?
     /// The workout day ID for the in-progress session, used to scope previous-data
     /// and progression-target queries by (exercise, day) instead of just exercise.
@@ -43,7 +47,7 @@ final class ActiveWorkoutViewModel {
     var dismissedWarmupSuggestions: Set<Int> = [] // exercise indices where user dismissed suggestion
 
     // MARK: - PR Celebration
-    var prCelebration: PRCelebration?
+    var prCelebration: PRCelebration? { didSet { scheduleWatchSync() } }
 
     // MARK: - Deload Suggestion
     var deloadSuggestion: ProgressionService.DeloadSuggestion?
@@ -56,7 +60,7 @@ final class ActiveWorkoutViewModel {
         let exerciseIndices: [Int]
         let exerciseNames: [String]
     }
-    var pendingDeload: PendingDeload?
+    var pendingDeload: PendingDeload? { didSet { scheduleWatchSync() } }
 
     // MARK: - Returning After Time Off
     /// Set when this day hasn't been trained for a missed week beyond the
@@ -88,7 +92,7 @@ final class ActiveWorkoutViewModel {
         var waveEaseNames: [String] = []
         var easeNames: [String] = []
     }
-    var pendingReturn: PendingReturn?
+    var pendingReturn: PendingReturn? { didSet { scheduleWatchSync() } }
     /// What "ease back in" takes off a regular lift's planned weight, and
     /// off a 5s-week 5/3/1 lift's TM for the session.
     static let returnLoadFactor = 0.9
@@ -517,15 +521,65 @@ final class ActiveWorkoutViewModel {
     /// by `Text(timerInterval:)` in the activity layout, so we only need to
     /// push on meaningful events: set logged, exercise changed, rest started/ended.
     func pushActivityUpdate() {
-        guard currentExercise != nil else { return }
+        guard currentExercise != nil, !hasEnded else { return }
         let state = buildContentState()
         LiveActivityService.shared.update(state)
         WatchSyncService.shared.send(watchState(from: state))
     }
 
+    /// Set once the workout is finished or abandoned. Nothing reaches the
+    /// Watch or the Lock Screen after that: cancelling the rest timer while
+    /// finishing used to push one more "still going" state, which restarted
+    /// the Watch's recording after it had been told the workout ended.
+    private var hasEnded = false
+    /// Set once the workout is running (`startLiveActivity`). Until then
+    /// nothing goes to the Watch — a recovered workout the lifter then
+    /// discards must not start a recording there.
+    private var watchLinked = false
+    private var watchSyncTask: Task<Void, Never>?
+
+    /// Sends the Watch the current state shortly after any change — coalesced,
+    /// so a burst of edits is one message. The Live Activity isn't touched
+    /// here: its update budget is limited, and it already updates on events.
+    private func scheduleWatchSync() {
+        guard watchLinked, !hasEnded else { return }
+        watchSyncTask?.cancel()
+        watchSyncTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, !Task.isCancelled, !self.hasEnded,
+                  let exercise = self.currentExercise, self.sessionId != nil else { return }
+            WatchSyncService.shared.send(self.watchState(from: self.buildContentState()))
+            // A lift with no prescription offers its last working weight as a
+            // starting point; the phone's logger loads it when shown, the
+            // Watch can't wait for that.
+            if !exercise.hasPrescription, self.lastUsedWeights[exercise.exerciseId] == nil {
+                await self.loadLastUsedWeight(exerciseId: exercise.exerciseId)
+            }
+        }
+    }
+
+    /// Whether the upcoming set is a 5/3/1 "+" set.
+    private func upcomingIsAMRAP(setIndex: Int) -> Bool {
+        guard let exercise = currentExercise, let context = exercise.waveContext,
+              let set = exercise.sets[safe: setIndex], set.setType == .working else { return false }
+        let position = exercise.sets.filter { $0.setType == .working }.firstIndex { $0.id == set.id } ?? 0
+        return WaveProgression.prescribe(
+            trainingMax: context.prescribingMax, waveIndex: context.waveIndex, equipment: exercise.equipment
+        )[safe: position]?.isAMRAP == true
+    }
+
     /// The Watch shows the same upcoming set as the Lock Screen.
     private func watchState(from state: WorkoutActivityAttributes.ContentState) -> WatchWorkoutState {
         let nextGroup = allGroups[safe: currentGroupPosition + 1]
+        let exercise = currentExercise
+        let pr = prCelebration.map {
+            WatchWorkoutState.WatchPR(
+                id: $0.id, title: $0.prType == .weight ? "Weight PR" : "Rep PR",
+                value: $0.newValue, delta: $0.delta
+            )
+        }
+        let notice: String? = pendingReturn != nil ? "Welcome back: choose how to start on your iPhone."
+            : pendingDeload != nil ? "Recovery suggested: choose on your iPhone." : nil
         let kind: WatchWorkoutState.SetKind = switch state.setKind {
         case .working: .working
         case .warmup: .warmup
@@ -548,7 +602,15 @@ final class ActiveWorkoutViewModel {
             restEndDate: state.restEndDate,
             nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName },
             sessionId: sessionId,
-            recordsHealth: recordsOnWatch
+            recordsHealth: recordsOnWatch,
+            isAMRAP: state.setKind == .working && upcomingIsAMRAP(setIndex: state.currentSetIndex),
+            canGoNext: canGoToNext,
+            awaitingRating: pendingRating != nil,
+            pr: pr,
+            lastUsedWeight: exercise.flatMap { $0.hasPrescription ? nil : lastUsedWeights[$0.exerciseId] },
+            notice: notice,
+            setsLogged: exercises.reduce(0) { $0 + $1.completedWorkingSetCount },
+            needsTrainingMax: exercise?.needsTrainingMax == true
         )
     }
 
@@ -576,6 +638,7 @@ final class ActiveWorkoutViewModel {
             initialState: initialState
         )
         registerIntentHandlers()
+        watchLinked = true
         WatchSyncService.shared.send(watchState(from: initialState))
         if recordsOnWatch { HealthKitService.shared.launchWatchWorkout() }
     }
@@ -697,11 +760,33 @@ final class ActiveWorkoutViewModel {
             guard let self else { throw WorkoutIntentError.noActiveWorkout }
             try self.handleSetValuesFromIntent(weight: weight, reps: reps)
         }
+        WorkoutIntentBridge.shared.nextExerciseHandler = { [weak self] in
+            guard let self, self.canGoToNext else { throw WorkoutIntentError.noUpcomingSet }
+            self.goToNextExercise()
+        }
+        WorkoutIntentBridge.shared.finishHandler = { [weak self] in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            // The summary is drawn by the workout screen; bring it up first
+            // so a workout finished from the wrist ends the same way.
+            WorkoutCoordinator.current?.expand()
+            await self.completeWorkout()
+        }
+        WorkoutIntentBridge.shared.rateHandler = { [weak self] rpe in
+            guard let self, let ref = self.pendingRating else { throw WorkoutIntentError.noUpcomingSet }
+            self.rateLoggedSet(ref, rpe: rpe)
+        }
+        WorkoutIntentBridge.shared.addRestHandler = { [weak self] seconds in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            self.adjustRunningTimer(by: seconds)
+        }
     }
 
     /// The Watch's Digital Crown: puts exact values on the upcoming working
     /// set (pending values only — the GOAL snapshot is untouched).
     private func handleSetValuesFromIntent(weight: Double?, reps: Int?) throws {
+        // A 5/3/1 lift's sets come from its training max; until that's set
+        // on the phone there's nothing to prescribe or log.
+        if currentExercise?.needsTrainingMax == true { throw WorkoutIntentError.missingTarget }
         guard exercises.indices.contains(currentExerciseIndex),
               let upcomingIndex = exercises[currentExerciseIndex].sets.firstIndex(where: {
                   !$0.isCompleted && $0.setType == .working
@@ -725,6 +810,10 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.adjustSetHandler = nil
         WorkoutIntentBridge.shared.skipRestHandler = nil
         WorkoutIntentBridge.shared.setValuesHandler = nil
+        WorkoutIntentBridge.shared.nextExerciseHandler = nil
+        WorkoutIntentBridge.shared.finishHandler = nil
+        WorkoutIntentBridge.shared.rateHandler = nil
+        WorkoutIntentBridge.shared.addRestHandler = nil
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs
@@ -733,6 +822,7 @@ final class ActiveWorkoutViewModel {
     /// Reuses the existing `completeSet` path for save / offline-queue / PR
     /// detection / rest timer / haptics / autosave.
     private func handleLogSetFromIntent() async throws {
+        if currentExercise?.needsTrainingMax == true { throw WorkoutIntentError.missingTarget }
         guard exercises.indices.contains(currentExerciseIndex) else {
             throw WorkoutIntentError.noUpcomingSet
         }
@@ -1458,6 +1548,9 @@ final class ActiveWorkoutViewModel {
             return
         }
 
+        hasEnded = true
+        watchSyncTask?.cancel()
+
         // Immediately show completion overlay and freeze the timer
         completionSets = totalCompletedSets
         completionDuration = elapsedSeconds
@@ -1571,6 +1664,8 @@ final class ActiveWorkoutViewModel {
 
     func abandonWorkout() async {
         guard let sessionId else { return }
+        hasEnded = true
+        watchSyncTask?.cancel()
 
         // Cancel auto-save and clear state so a sleeping auto-save tick can't
         // fire and re-save the file.
@@ -1787,7 +1882,7 @@ final class ActiveWorkoutViewModel {
     var lastLogged: LoggedSetRef?
     /// A working set logged without an RPE: rated while resting instead of
     /// before logging, so logging an as-planned set stays one tap.
-    var pendingRating: LoggedSetRef?
+    var pendingRating: LoggedSetRef? { didSet { scheduleWatchSync() } }
 
     private func index(of ref: LoggedSetRef) -> Int? {
         exercises[safe: ref.exerciseIndex]?.sets.firstIndex { $0.id == ref.setId }
@@ -2373,7 +2468,10 @@ final class ActiveWorkoutViewModel {
     /// only, never the GOAL snapshot, so nothing is persisted as a target the
     /// set trivially meets. Warm-ups stay blank by design.
     private func carryForwardIfBlank(exerciseIndex: Int, from completed: SetEntry) {
-        guard completed.setType == .working, completed.weight > 0, completed.reps > 0 else { return }
+        // A bodyweight set has no weight; its reps still carry forward.
+        let isBodyweight = exercises[safe: exerciseIndex]?.isBodyweightOnly == true
+        guard completed.setType == .working, completed.reps > 0,
+              completed.weight > 0 || isBodyweight else { return }
         guard let next = exercises[exerciseIndex].sets.firstIndex(where: {
             !$0.isCompleted && $0.setType == .working && $0.weight <= 0 && $0.reps <= 0 && $0.targetReps <= 0
         }) else { return }
@@ -2614,6 +2712,7 @@ final class ActiveWorkoutViewModel {
             cancelRestTimer()
         } else {
             NotificationService.shared.scheduleRestEndNotification(after: TimeInterval(restTimerRemaining))
+            pushActivityUpdate()
         }
     }
 

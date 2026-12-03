@@ -205,7 +205,10 @@ struct WorkoutSummaryView: View {
                     .foregroundColor(RQColors.textPrimary)
                     .lineLimit(1)
                 Spacer()
-                Text("\(formatWeight(progression.targetWeight)) × \(progression.targetReps)")
+                // A bodyweight lift has no weight to prescribe, only reps.
+                Text(progression.targetWeight > 0
+                     ? "\(formatWeight(progression.targetWeight)) × \(progression.targetReps)"
+                     : "\(progression.targetReps) reps")
                     .font(RQTypography.callout)
                     .monospacedDigit()
                     .foregroundColor(RQColors.textPrimary)
@@ -232,10 +235,13 @@ struct WorkoutSummaryView: View {
                     .foregroundColor(RQColors.textSecondary)
             }
             Spacer()
-            Text("\(formatVolume(exercise.totalVolume)) \(WeightUnit.current.symbol)")
-                .font(RQTypography.footnote)
-                .monospacedDigit()
-                .foregroundColor(RQColors.textSecondary)
+            // Bodyweight sets move no logged load: "0 lb" said nothing.
+            if exercise.totalVolume > 0 {
+                Text("\(formatVolume(exercise.totalVolume)) \(WeightUnit.current.symbol)")
+                    .font(RQTypography.footnote)
+                    .monospacedDigit()
+                    .foregroundColor(RQColors.textSecondary)
+            }
         }
         .padding(.vertical, RQSpacing.sm)
     }
