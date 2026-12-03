@@ -56,6 +56,16 @@ final class WorkoutCoordinator {
         presentation = .expanded
     }
 
+    /// Started from the Watch: the phone may be in the background, where the
+    /// workout screen (whose `.task` normally starts the session) isn't
+    /// drawn, so the session is started here. The screen's own start is a
+    /// no-op afterwards (`ActiveWorkoutViewModel.startRequested`).
+    func startWorkoutFromWatch(template: Template, day: WorkoutDay) async {
+        startWorkout(template: template, day: day, date: Date())
+        guard let vm = activeViewModel else { return }
+        await vm.startWorkout(template: template, day: day, date: Date())
+    }
+
     /// Resumes a workout that was force-quit. Creates the view model, restores
     /// its state from disk, and re-arms autosave before expanding.
     func startRecoveredWorkout(state: SavedWorkoutState) {

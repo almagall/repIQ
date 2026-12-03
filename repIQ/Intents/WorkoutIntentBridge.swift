@@ -46,6 +46,13 @@ final class WorkoutIntentBridge {
     var rateHandler: ((Double) async throws -> Void)?
     var addRestHandler: ((Int) async throws -> Void)?
     var undoHandler: (() async throws -> Void)?
+    /// The Watch works on the phone's live set (warm-ups included), not only
+    /// the next working set the Lock Screen steps through.
+    var liveSetValuesHandler: ((Double?, Int?) async throws -> Void)?
+    var logLiveSetHandler: ((Double?, Int?) async throws -> Void)?
+    /// Set type by raw value: this file is also built into the widget, which
+    /// doesn't have `SetType`.
+    var addSetHandler: ((String) async throws -> Void)?
 
     func logSet() async throws {
         guard let handler = logSetHandler else {
@@ -93,6 +100,21 @@ final class WorkoutIntentBridge {
     func addRest(seconds: Int) async throws {
         guard let handler = addRestHandler else { throw WorkoutIntentError.noActiveWorkout }
         try await handler(seconds)
+    }
+
+    func setLiveSetValues(weight: Double?, reps: Int?) async throws {
+        guard let handler = liveSetValuesHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler(weight, reps)
+    }
+
+    func logLiveSet(weight: Double?, reps: Int?) async throws {
+        guard let handler = logLiveSetHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler(weight, reps)
+    }
+
+    func addSet(type: String) async throws {
+        guard let handler = addSetHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler(type)
     }
 
     func undoLast() async throws {
