@@ -18,6 +18,7 @@
 		AABB00052F57000100000005 /* MuscleMap in Frameworks */ = {isa = PBXBuildFile; productRef = AABB00042F57000100000004 /* MuscleMap */; };
 		C96737C4966F48AD1BF8CD46 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 298AABDBB9638BFD05E0E579 /* Foundation.framework */; };
 		DC59E30F2C34CFF757CB2BC5 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46F72B954B19179BC1D9A35 /* WorkoutActivityAttributes.swift */; };
+		9A7C000000000000000000D /* repIQWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 9A7C0000000000000000001 /* repIQWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -35,6 +36,13 @@
 			remoteGlobalIDString = 05F208242F56CC0D00E0AE4C;
 			remoteInfo = repIQ;
 		};
+		9A7C000000000000000000B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 05F2081D2F56CC0D00E0AE4C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9A7C0000000000000000007;
+			remoteInfo = repIQWatch;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -47,6 +55,17 @@
 				37B1F6640D219C43B35A95AB /* repIQActivity.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A7C000000000000000000E /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				9A7C000000000000000000D /* repIQWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -65,6 +84,7 @@
 		E46F72B954B19179BC1D9A35 /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkoutActivityAttributes.swift; path = ../repIQ/Models/WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		F26AF96E268BE030890FF9D2 /* repIQActivityBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = repIQActivityBundle.swift; sourceTree = "<group>"; };
 		7E5700000000000000000001 /* repIQTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = repIQTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9A7C0000000000000000001 /* repIQWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = repIQWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -76,6 +96,16 @@
 		7E5700000000000000000002 /* repIQTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = repIQTests;
+			sourceTree = "<group>";
+		};
+		9A7C0000000000000000002 /* repIQWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = repIQWatch;
+			sourceTree = "<group>";
+		};
+		9A7C0000000000000000003 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -105,6 +135,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9A7C0000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -121,6 +158,8 @@
 			children = (
 				05F208272F56CC0D00E0AE4C /* repIQ */,
 				7E5700000000000000000002 /* repIQTests */,
+				9A7C0000000000000000002 /* repIQWatch */,
+				9A7C0000000000000000003 /* Shared */,
 				05F208262F56CC0D00E0AE4C /* Products */,
 				04473250CD4C8CA46BFEC21F /* Frameworks */,
 				4A47B28E97936E5D18523BF4 /* repIQActivity */,
@@ -133,6 +172,7 @@
 				05F208252F56CC0D00E0AE4C /* repIQ.app */,
 				A14F1DF956B7F86B4C780FF6 /* repIQActivity.appex */,
 				7E5700000000000000000001 /* repIQTests.xctest */,
+				9A7C0000000000000000001 /* repIQWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -172,14 +212,17 @@
 				05F208222F56CC0D00E0AE4C /* Frameworks */,
 				05F208232F56CC0D00E0AE4C /* Resources */,
 				0D17CF57034DF72E46AA48A8 /* Embed App Extensions */,
+				9A7C000000000000000000E /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				2D237E45B04F4EF6B6F5EB07 /* PBXTargetDependency */,
+				9A7C000000000000000000C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				05F208272F56CC0D00E0AE4C /* repIQ */,
+				9A7C0000000000000000003 /* Shared */,
 			);
 			name = repIQ;
 			packageProductDependencies = (
@@ -228,6 +271,27 @@
 			productReference = 7E5700000000000000000001 /* repIQTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		9A7C0000000000000000007 /* repIQWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9A7C0000000000000000008 /* Build configuration list for PBXNativeTarget "repIQWatch" */;
+			buildPhases = (
+				9A7C0000000000000000004 /* Sources */,
+				9A7C0000000000000000005 /* Frameworks */,
+				9A7C0000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				9A7C0000000000000000002 /* repIQWatch */,
+				9A7C0000000000000000003 /* Shared */,
+			);
+			name = repIQWatch;
+			productName = repIQWatch;
+			productReference = 9A7C0000000000000000001 /* repIQWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -239,6 +303,9 @@
 				LastUpgradeCheck = 2620;
 				TargetAttributes = {
 					05F208242F56CC0D00E0AE4C = {
+						CreatedOnToolsVersion = 26.2;
+					};
+					9A7C0000000000000000007 = {
 						CreatedOnToolsVersion = 26.2;
 					};
 					7E5700000000000000000008 = {
@@ -268,6 +335,7 @@
 				05F208242F56CC0D00E0AE4C /* repIQ */,
 				251CA646CCFECD7E029C0377 /* repIQActivity */,
 				7E5700000000000000000008 /* repIQTests */,
+				9A7C0000000000000000007 /* repIQWatch */,
 			);
 		};
 /* End PBXProject section */
@@ -288,6 +356,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7E5700000000000000000005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A7C0000000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -325,6 +400,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9A7C0000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -338,6 +420,11 @@
 			isa = PBXTargetDependency;
 			target = 05F208242F56CC0D00E0AE4C /* repIQ */;
 			targetProxy = 7E5700000000000000000006 /* PBXContainerItemProxy */;
+		};
+		9A7C000000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9A7C0000000000000000007 /* repIQWatch */;
+			targetProxy = 9A7C000000000000000000B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -616,6 +703,71 @@
 			};
 			name = Release;
 		};
+		9A7C0000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 17;
+				DEVELOPMENT_TEAM = A6A68RW9W3;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = repIQ;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.repiq.repIQ;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.repiq.repIQ.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.2;
+			};
+			name = Debug;
+		};
+		9A7C000000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 17;
+				DEVELOPMENT_TEAM = A6A68RW9W3;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = repIQ;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.repiq.repIQ;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.repiq.repIQ.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.2;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -651,6 +803,15 @@
 			buildConfigurations = (
 				7E570000000000000000000A /* Debug */,
 				7E570000000000000000000B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9A7C0000000000000000008 /* Build configuration list for PBXNativeTarget "repIQWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9A7C0000000000000000009 /* Debug */,
+				9A7C000000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

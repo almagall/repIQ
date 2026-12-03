@@ -1,0 +1,66 @@
+import Foundation
+
+/// What the iPhone tells the Watch about the running workout. The iPhone owns
+/// the workout; the Watch only shows this and sends `WatchCommand`s back.
+/// Compiled into both the app and the Watch app (`Shared/`).
+struct WatchWorkoutState: Codable, Equatable, Sendable {
+    enum SetKind: String, Codable, Sendable {
+        case working
+        /// Warm-ups are logged on the phone — they're never prefilled, so
+        /// there are no values for the Watch to commit.
+        case warmup
+        /// Cool-down, drop, or nothing left on this exercise.
+        case other
+    }
+
+    var isActive: Bool
+    var workoutName: String
+    var exerciseName: String
+    /// "Set 2 of 4".
+    var setProgress: String
+    var setKind: SetKind
+    /// nil for a bodyweight lift.
+    var weight: Double?
+    var reps: Int
+    var goalWeight: Double?
+    var goalReps: Int
+    var lastWeight: Double?
+    var lastReps: Int?
+    var weightUnit: String
+    var restEndDate: Date?
+    var nextExerciseName: String?
+
+    static let inactive = WatchWorkoutState(
+        isActive: false, workoutName: "", exerciseName: "", setProgress: "",
+        setKind: .other, weight: nil, reps: 0, goalWeight: nil, goalReps: 0,
+        lastWeight: nil, lastReps: nil, weightUnit: "lb", restEndDate: nil,
+        nextExerciseName: nil
+    )
+}
+
+/// What the Watch asks the iPhone to do. Each maps to one action the Lock
+/// Screen buttons already perform (`WorkoutIntentBridge`).
+enum WatchCommand: String, Codable, Sendable {
+    case logSet
+    case weightUp
+    case weightDown
+    case repsUp
+    case repsDown
+    case skipRest
+}
+
+/// Keys of the WatchConnectivity dictionaries.
+enum WatchMessageKey {
+    static let state = "state"
+    static let command = "command"
+    static let error = "error"
+}
+
+extension WatchWorkoutState {
+    func encoded() -> Data? { try? JSONEncoder().encode(self) }
+
+    static func decode(_ value: Any?) -> WatchWorkoutState? {
+        guard let data = value as? Data else { return nil }
+        return try? JSONDecoder().decode(WatchWorkoutState.self, from: data)
+    }
+}
