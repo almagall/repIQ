@@ -34,6 +34,10 @@ final class WorkoutIntentBridge {
     /// Cancels the running rest timer.
     var skipRestHandler: (() async throws -> Void)?
 
+    /// Sets the upcoming working set's weight and/or reps to exact values
+    /// (the Watch's Digital Crown) without logging it.
+    var setValuesHandler: ((Double?, Int?) async throws -> Void)?
+
     func logSet() async throws {
         guard let handler = logSetHandler else {
             throw WorkoutIntentError.noActiveWorkout
@@ -53,6 +57,13 @@ final class WorkoutIntentBridge {
             throw WorkoutIntentError.noActiveWorkout
         }
         try await handler(field, direction)
+    }
+
+    func setValues(weight: Double?, reps: Int?) async throws {
+        guard let handler = setValuesHandler else {
+            throw WorkoutIntentError.noActiveWorkout
+        }
+        try await handler(weight, reps)
     }
 
     func skipRest() async throws {

@@ -544,6 +544,7 @@ final class ActiveWorkoutViewModel {
             lastWeight: state.previousSet?.weight,
             lastReps: state.previousSet?.reps,
             weightUnit: state.weightUnit,
+            weightStep: state.weightStep,
             restEndDate: state.restEndDate,
             nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName },
             sessionId: sessionId,
@@ -692,6 +693,28 @@ final class ActiveWorkoutViewModel {
             guard let self else { throw WorkoutIntentError.noActiveWorkout }
             self.cancelRestTimer()
         }
+        WorkoutIntentBridge.shared.setValuesHandler = { [weak self] weight, reps in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            try self.handleSetValuesFromIntent(weight: weight, reps: reps)
+        }
+    }
+
+    /// The Watch's Digital Crown: puts exact values on the upcoming working
+    /// set (pending values only — the GOAL snapshot is untouched).
+    private func handleSetValuesFromIntent(weight: Double?, reps: Int?) throws {
+        guard exercises.indices.contains(currentExerciseIndex),
+              let upcomingIndex = exercises[currentExerciseIndex].sets.firstIndex(where: {
+                  !$0.isCompleted && $0.setType == .working
+              }) else {
+            throw WorkoutIntentError.noUpcomingSet
+        }
+        if let weight, !exercises[currentExerciseIndex].isBodyweightOnly {
+            exercises[currentExerciseIndex].sets[upcomingIndex].weight = max(0, weight)
+        }
+        if let reps {
+            exercises[currentExerciseIndex].sets[upcomingIndex].reps = max(1, reps)
+        }
+        pushActivityUpdate()
     }
 
     /// Cleared in completeWorkout / abandonWorkout so the bridge stops routing
@@ -701,6 +724,7 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.logSetWithValuesHandler = nil
         WorkoutIntentBridge.shared.adjustSetHandler = nil
         WorkoutIntentBridge.shared.skipRestHandler = nil
+        WorkoutIntentBridge.shared.setValuesHandler = nil
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs

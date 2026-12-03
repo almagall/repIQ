@@ -41,31 +41,44 @@ final class PhoneLink: NSObject {
         WCSession.default.activate()
     }
 
-    func send(_ command: WatchCommand) {
+    /// Sends a command. `weight` / `reps` ride along for `.setValues` and
+    /// `.logSet`. A `.setValues` goes quietly — the crown already gave its
+    /// own feel, and the buttons don't wait for it. `done` says whether the
+    /// phone did it.
+    func send(_ command: WatchCommand, weight: Double? = nil, reps: Int? = nil,
+              done: ((Bool) -> Void)? = nil) {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
             message = "Can't reach your iPhone. Keep it nearby with repIQ open."
+            done?(false)
             return
         }
-        isSending = true
+        let quiet = command == .setValues
+        if !quiet { isSending = true }
         message = nil
-        session.sendMessage([WatchMessageKey.command: command.rawValue], replyHandler: { reply in
+        var payload: [String: Any] = [WatchMessageKey.command: command.rawValue]
+        if let weight { payload[WatchMessageKey.weight] = weight }
+        if let reps { payload[WatchMessageKey.reps] = reps }
+        session.sendMessage(payload, replyHandler: { reply in
             nonisolated(unsafe) let reply = reply
             Task { @MainActor in
-                self.isSending = false
-                if let error = reply[WatchMessageKey.error] as? String {
+                if !quiet { self.isSending = false }
+                let error = reply[WatchMessageKey.error] as? String
+                if let error {
                     self.message = error
                     WKInterfaceDevice.current().play(.failure)
-                } else {
+                } else if !quiet {
                     WKInterfaceDevice.current().play(command == .logSet ? .success : .click)
                 }
                 if let state = WatchWorkoutState.decode(reply[WatchMessageKey.state]) { self.state = state }
+                done?(error == nil)
             }
         }, errorHandler: { _ in
             Task { @MainActor in
-                self.isSending = false
+                if !quiet { self.isSending = false }
                 self.message = "Can't reach your iPhone. Keep it nearby with repIQ open."
                 WKInterfaceDevice.current().play(.failure)
+                done?(false)
             }
         })
     }
