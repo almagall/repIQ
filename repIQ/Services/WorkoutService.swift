@@ -330,6 +330,24 @@ struct WorkoutService: Sendable {
             .execute()
     }
 
+    /// The weight of the most recent working set logged for a lift, on any
+    /// day — a starting point offered on a lift with no prescription.
+    func fetchLastWorkingWeight(exerciseId: UUID, userId: UUID) async throws -> Double? {
+        struct Row: Decodable { let weight: Double }
+        let rows: [Row] = try await supabase.from("workout_sets")
+            .select("weight, workout_sessions!inner(user_id, status)")
+            .eq("workout_sessions.user_id", value: userId.uuidString)
+            .eq("workout_sessions.status", value: "completed")
+            .eq("exercise_id", value: exerciseId.uuidString)
+            .eq("set_type", value: "working")
+            .gt("weight", value: 0)
+            .order("completed_at", ascending: false)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first?.weight
+    }
+
     /// Moves a session to a new date. `started_at` is the workout's date — the
     /// time-off prompt and the Progress tab read it — so both timestamps move
     /// by the same amount; writing only `completed_at` left History on the new

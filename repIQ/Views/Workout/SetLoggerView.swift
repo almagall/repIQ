@@ -10,13 +10,23 @@ struct SetLoggerView: View {
     @Bindable var viewModel: ActiveWorkoutViewModel
     let exerciseIndex: Int
 
-    @State private var showWeightEntry = false
-    @State private var showRepsEntry = false
-    @State private var weightEntryText = ""
-    @State private var repsEntryText = ""
-    @State private var setToDelete: Int?
-    @State private var showDeleteConfirmation = false
+    /// Which value the number pad is typing.
+    private enum Entry: Int, Identifiable {
+        case weight, reps
+        var id: Int { rawValue }
+    }
+
+    private struct EditTarget: Identifiable {
+        let index: Int
+        var id: Int { index }
+    }
+
+    @State private var entry: Entry?
+    @State private var editing: EditTarget?
     @State private var warmupSuggestionDismissed = false
+    /// The "prefilled from your target" hint is for learning the screen; it
+    /// stops after a few logs.
+    @AppStorage("setLoggerHintShownCount") private var hintShownCount = 0
 
     private var exercise: ExerciseLogEntry? {
         viewModel.exercises[safe: exerciseIndex]
@@ -47,19 +57,33 @@ struct SetLoggerView: View {
 
     private var coarseIncrement: Double { WeightUnit.current.stepperSteps(for: exercise?.equipment ?? "").coarse }
 
+    private var isBarbell: Bool {
+        exercise?.equipment == "barbell" || exercise?.equipment == "smith_machine"
+    }
+
     var body: some View {
         guard let exercise else { return AnyView(EmptyView()) }
 
         return AnyView(
             VStack(spacing: 0) {
                 heroRing(exercise)
-                    .padding(.top, RQSpacing.sm)
-                    .padding(.bottom, RQSpacing.lg)
+                    .padding(.top, RQSpacing.xs)
+                    .padding(.bottom, RQSpacing.md)
 
                 ScrollView {
                     VStack(spacing: RQSpacing.md) {
                         if let group = exercise.supersetGroup {
                             supersetStrip(exercise, group: group)
+                        }
+
+                        // Right after logging: rate the set, adjust rest, read
+                        // the coach — the moment the lifter is reading anyway.
+                        if let rating = viewModel.pendingRating, rating.exerciseIndex == exerciseIndex {
+                            ratingCard(rating)
+                        }
+                        if viewModel.restTimerActive {
+                            restControls
+                            coachCard(exercise)
                         }
 
                         if let notes = exercise.notes, !notes.isEmpty {
@@ -73,27 +97,12 @@ struct SetLoggerView: View {
                             TrainingMaxCard(viewModel: viewModel, exerciseIndex: exerciseIndex)
                         }
 
-                        if let set = liveSet, set.setType == .working, !exercise.needsTrainingMax {
-                            targetLastCard(exercise, set: set)
-                        }
-
                         if let set = liveSet, !exercise.needsTrainingMax {
-                            if usesLoad {
-                                weightBlock(exercise, set: set)
-                            }
-                            repsBlock(exercise, set: set)
+                            adjustCard(exercise, set: set)
+                            startingPoints(exercise, set: set)
                             if set.setType == .working {
-                                rpeBlock(set: set)
+                                targetLastCard(exercise, set: set)
                             }
-                        }
-
-                        if viewModel.restTimerActive {
-                            restControls
-                            coachCard(exercise)
-                        }
-
-                        if let set = liveSet, !exercise.needsTrainingMax {
-                            logButton(exercise, set: set)
                         }
 
                         if shouldShowWarmupSuggestion(exercise) {
@@ -104,46 +113,92 @@ struct SetLoggerView: View {
                     }
                     .padding(.horizontal, RQSpacing.screenHorizontal)
                     .padding(.top, RQSpacing.xs)
-                    .padding(.bottom, RQSpacing.xxxl)
+                    .padding(.bottom, RQSpacing.xl)
                 }
                 .scrollDismissesKeyboard(.interactively)
+
+                // The one action that matters, always in the same place.
+                bottomDock(exercise)
             }
-            .alert("Enter weight", isPresented: $showWeightEntry) {
-                TextField("Weight (\(weightUnit))", text: $weightEntryText)
-                    .keyboardType(.decimalPad)
-                Button("Set") {
-                    if let index = liveSetIndex, let weight = Double(weightEntryText), weight >= 0 {
-                        viewModel.updateWeight(exerciseIndex: exerciseIndex, setIndex: index, weight: weight)
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
+            .sheet(item: $entry) { kind in
+                numberPad(kind, exercise: exercise)
             }
-            .alert("Enter reps", isPresented: $showRepsEntry) {
-                TextField("Reps", text: $repsEntryText)
-                    .keyboardType(.numberPad)
-                Button("Set") {
-                    if let index = liveSetIndex, let reps = Int(repsEntryText), reps >= 0 {
-                        viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: reps)
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
+            .sheet(item: $editing) { target in
+                editSheet(exercise, index: target.index)
             }
-            .alert("Delete set?", isPresented: $showDeleteConfirmation) {
-                Button("Delete", role: .destructive) {
-                    if let index = setToDelete {
-                        Task { await viewModel.removeSet(exerciseIndex: exerciseIndex, setIndex: index) }
-                    }
-                    setToDelete = nil
-                }
-                Button("Cancel", role: .cancel) { setToDelete = nil }
-            } message: {
-                if let index = setToDelete, let set = exercise.sets[safe: index], set.isCompleted {
-                    Text("This set has been logged. Deleting it will remove it from your workout record.")
-                } else {
-                    Text("Are you sure you want to remove this set?")
+            .task(id: exercise.exerciseId) {
+                if !exercise.hasPrescription {
+                    await viewModel.loadLastUsedWeight(exerciseId: exercise.exerciseId)
                 }
             }
         )
+    }
+
+    // MARK: - Number pad and edit sheets
+
+    @ViewBuilder
+    private func numberPad(_ kind: Entry, exercise: ExerciseLogEntry) -> some View {
+        if let set = liveSet, let index = liveSetIndex {
+            let previous = previousWorkingSet(for: set, in: exercise)
+            let lastLogged = exercise.sets.last(where: { $0.isCompleted && $0.setType == set.setType })
+            switch kind {
+            case .weight:
+                let picks = [
+                    lastLogged.map { NumberPadSheet.QuickPick(value: $0.weight, label: "last set") },
+                    previous.map { NumberPadSheet.QuickPick(value: $0.weight, label: "last time") },
+                    isBarbell ? NumberPadSheet.QuickPick(value: WeightUnit.current.barWeight, label: "empty bar") : nil,
+                ].compactMap { $0 }.filter { $0.value > 0 }
+                NumberPadSheet(
+                    kind: .weight, title: "Weight · \(setLabel(set, in: exercise))", initial: set.weight,
+                    showsPlates: isBarbell, quickPicks: Array(picks.prefix(3))
+                ) { value in
+                    viewModel.updateWeight(exerciseIndex: exerciseIndex, setIndex: index, weight: max(0, value))
+                }
+            case .reps:
+                let picks = [
+                    set.targetReps > 0 && set.setType == .working ? NumberPadSheet.QuickPick(value: Double(set.targetReps), label: "target") : nil,
+                    previous.map { NumberPadSheet.QuickPick(value: Double($0.reps), label: "last time") },
+                    lastLogged.map { NumberPadSheet.QuickPick(value: Double($0.reps), label: "last set") },
+                ].compactMap { $0 }
+                NumberPadSheet(
+                    kind: .reps, title: "Reps · \(setLabel(set, in: exercise))", initial: Double(set.reps),
+                    showsPlates: false, quickPicks: Array(picks.prefix(3))
+                ) { value in
+                    viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: max(0, Int(value)))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func editSheet(_ exercise: ExerciseLogEntry, index: Int) -> some View {
+        if let set = exercise.sets[safe: index] {
+            LoggedSetEditSheet(
+                title: "Edit \(setLabel(set, in: exercise).lowercased())",
+                usesLoad: usesLoad,
+                fineStep: fineIncrement,
+                initialWeight: set.weight,
+                initialReps: set.reps,
+                initialRPE: set.rpe,
+                onSave: { weight, reps, rpe in
+                    viewModel.editLoggedSet(exerciseIndex: exerciseIndex, setIndex: index, weight: weight, reps: reps, rpe: rpe)
+                },
+                onRemove: {
+                    Task { await viewModel.removeSet(exerciseIndex: exerciseIndex, setIndex: index) }
+                }
+            )
+        }
+    }
+
+    /// "Set 2", "Warm-up 1", "Drop set".
+    private func setLabel(_ set: SetEntry, in exercise: ExerciseLogEntry) -> String {
+        switch set.setType {
+        case .working: return "Set \(workingPosition(of: set, in: exercise) + 1)"
+        case .warmup: return "Warm-up \(warmupPosition(of: set, in: exercise) + 1)"
+        case .drop: return "Drop set"
+        case .failure: return "Failure set"
+        case .cooldown: return "Cool-down"
+        }
     }
 
     // MARK: - Hero Ring
@@ -156,7 +211,7 @@ struct SetLoggerView: View {
 
         ZStack {
             segmentedRing(count: segmentCount, filled: filledCount, live: viewModel.restTimerActive ? nil : liveWorkingPosition(exercise))
-                .frame(width: 220, height: 220)
+                .frame(width: 200, height: 200)
 
             // Between sets the same ring counts the rest down — no separate
             // timer screen, so nothing jumps around mid-workout.
@@ -165,7 +220,7 @@ struct SetLoggerView: View {
                     .trim(from: 0, to: viewModel.restTimerProgress)
                     .stroke(RQColors.accentLight, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .frame(width: 186, height: 186)
+                    .frame(width: 168, height: 168)
                     .rqGlow(radius: 8, opacity: 0.6)
                     .animation(.linear(duration: 1), value: viewModel.restTimerProgress)
             }
@@ -240,7 +295,7 @@ struct SetLoggerView: View {
                 }
 
                 if usesLoad {
-                    Button { presentWeightEntry(set) } label: {
+                    Button { entry = .weight } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(set.weight > 0 ? formatWeight(set.weight) : "—")
                                 .font(RQFont.outfit(50, .light, relativeTo: .largeTitle))
@@ -252,14 +307,14 @@ struct SetLoggerView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button { presentRepsEntry(set) } label: {
+                    Button { entry = .reps } label: {
                         Text("× \(set.reps) rep\(set.reps == 1 ? "" : "s")")
                             .font(RQTypography.headline)
                             .foregroundColor(RQColors.textPrimary)
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Button { presentRepsEntry(set) } label: {
+                    Button { entry = .reps } label: {
                         VStack(spacing: 2) {
                             Text("\(set.reps)")
                                 .font(RQFont.outfit(50, .light, relativeTo: .largeTitle))
@@ -395,7 +450,7 @@ struct SetLoggerView: View {
                                 .foregroundColor(RQColors.textPrimary)
                             Text("\(Int((step.percent * (context.sessionLoadFactor ?? 1) * 100).rounded()))% of TM \(formatWeight(context.trainingMax))"
                                  + (step.isAMRAP ? " · AMRAP" : ""))
-                                .font(RQFont.outfit(10))
+                                .font(RQTypography.footnote)
                                 .foregroundColor(RQColors.textTertiary)
                         }
                     } else {
@@ -413,7 +468,7 @@ struct SetLoggerView: View {
                     waveRow(context)
                     if context.wave.isDeload {
                         Text("Deload week — light on purpose. Log it as written; the training max is decided when this session ends.")
-                            .font(RQFont.outfit(10))
+                            .font(RQTypography.footnote)
                             .foregroundColor(RQColors.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, RQSpacing.md)
@@ -430,7 +485,7 @@ struct SetLoggerView: View {
                         .foregroundColor(RQColors.textSecondary)
                     Spacer()
                     Text("pick a weight you can lift \(exercise.repRangeDisplay) times")
-                        .font(RQFont.outfit(10))
+                        .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textTertiary)
                 }
                 .padding(.horizontal, RQSpacing.md)
@@ -488,16 +543,16 @@ struct SetLoggerView: View {
                                 Circle().fill(RQColors.accent.opacity(isCurrent ? 0.25 : 0)).frame(width: 12, height: 12)
                             )
                         Text(wave.name)
-                            .font(RQFont.outfit(9, isCurrent ? .medium : .regular))
+                            .font(RQTypography.caption.weight(isCurrent ? .medium : .regular))
                             .foregroundColor(isCurrent ? RQColors.textPrimary : RQColors.textTertiary)
                     }
                 }
             }
             Text("TM ")
-                .font(RQFont.outfit(10))
+                .font(RQTypography.footnote)
                 .foregroundColor(RQColors.textTertiary)
             + Text(formatWeight(context.trainingMax))
-                .font(RQFont.outfit(10, .medium))
+                .font(RQTypography.footnote.weight(.medium))
                 .foregroundColor(RQColors.textPrimary)
         }
         .padding(.horizontal, RQSpacing.md)
@@ -530,14 +585,14 @@ struct SetLoggerView: View {
 
         if abs(weightDelta) < 0.001 && repsDelta == 0 {
             Text("matched")
-                .font(RQFont.outfit(10))
+                .font(RQTypography.footnote)
                 .foregroundColor(RQColors.textTertiary)
         } else {
             // Green when the set meets or beats the target on both counts,
             // amber when it falls short on either.
             let atOrAbove = weightDelta >= -0.001 && repsDelta >= 0
             Text(deviationText(weightDelta: weightDelta, repsDelta: repsDelta))
-                .font(RQFont.outfit(10, .medium))
+                .font(RQTypography.footnote.weight(.medium))
                 .foregroundColor(atOrAbove ? RQColors.stateAdvancing : RQColors.stateHolding)
         }
     }
@@ -553,80 +608,62 @@ struct SetLoggerView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - Weight Block
+    // MARK: - Adjust card
 
+    /// Steppers only: the values themselves are shown once, in the ring
+    /// (tap them there, or the plates, to type). Weight on top, reps below.
     @ViewBuilder
-    private func weightBlock(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
-        let showPlates = (exercise.equipment == "barbell" || exercise.equipment == "smith_machine")
-            && set.weight > WeightUnit.current.barWeight
+    private func adjustCard(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
+        let showPlates = isBarbell && set.weight > WeightUnit.current.barWeight
 
-        VStack(alignment: .leading, spacing: RQSpacing.sm) {
-            HStack(spacing: RQSpacing.xs) {
-                stepperButton("−\(formatWeight(coarseIncrement))") { adjustWeight(set, by: -coarseIncrement) }
-                stepperButton(icon: "minus") { adjustWeight(set, by: -fineIncrement) }
-
-                Spacer(minLength: RQSpacing.xs)
-
-                if showPlates {
-                    Button { presentWeightEntry(set) } label: {
-                        PlateBreakdownView(weight: set.weight)
+        VStack(spacing: 0) {
+            if usesLoad {
+                HStack(spacing: RQSpacing.xs) {
+                    RepeatStepButton(label: "−\(formatWeight(coarseIncrement))") { adjustWeight(by: -coarseIncrement) }
+                    RepeatStepButton(systemName: "minus") { adjustWeight(by: -fineIncrement) }
+                    Spacer(minLength: RQSpacing.xs)
+                    Button { entry = .weight } label: {
+                        if showPlates {
+                            PlateBreakdownView(weight: set.weight)
+                        } else {
+                            Text("Weight")
+                                .font(RQTypography.subheadline)
+                                .foregroundColor(RQColors.textSecondary)
+                        }
                     }
                     .buttonStyle(.plain)
-                } else {
-                    Button { presentWeightEntry(set) } label: {
-                        Text(set.weight > 0 ? formatWeight(set.weight) : "—")
-                            .font(RQTypography.numbers)
-                            .foregroundColor(set.weight > 0 ? RQColors.textPrimary : RQColors.textTertiary)
-                    }
-                    .buttonStyle(.plain)
+                    .accessibilityLabel("Type a weight")
+                    Spacer(minLength: RQSpacing.xs)
+                    RepeatStepButton(systemName: "plus") { adjustWeight(by: fineIncrement) }
+                    RepeatStepButton(label: "+\(formatWeight(coarseIncrement))") { adjustWeight(by: coarseIncrement) }
+                }
+                .padding(.horizontal, RQSpacing.md)
+                .padding(.vertical, RQSpacing.sm)
+
+                Rectangle().fill(RQColors.glassDivider).frame(height: 1).padding(.horizontal, RQSpacing.md)
+            }
+
+            HStack(spacing: RQSpacing.sm) {
+                Button { entry = .reps } label: {
+                    Text("Reps")
+                        .font(RQTypography.subheadline)
+                        .foregroundColor(RQColors.textSecondary)
+                }
+                .buttonStyle(.plain)
+
+                if set.setType == .working, exercise.hasPrescription {
+                    let isAMRAP = exercise.waveContext.flatMap { waveStep(exercise, set: set, context: $0) }?.isAMRAP == true
+                    repsStatusNote(reps: set.reps, target: set.targetReps, isAMRAP: isAMRAP)
                 }
 
-                Spacer(minLength: RQSpacing.xs)
+                Spacer()
 
-                stepperButton(icon: "plus") { adjustWeight(set, by: fineIncrement) }
-                stepperButton("+\(formatWeight(coarseIncrement))") { adjustWeight(set, by: coarseIncrement) }
+                RepeatStepButton(systemName: "minus") { adjustReps(by: -1) }
+                RepeatStepButton(systemName: "plus") { adjustReps(by: 1) }
             }
+            .padding(.horizontal, RQSpacing.md)
+            .padding(.vertical, RQSpacing.sm)
         }
-        .padding(RQSpacing.md)
-        .rqGlass(radius: 18)
-    }
-
-    // MARK: - Reps Block
-
-    @ViewBuilder
-    private func repsBlock(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
-        HStack(spacing: RQSpacing.sm) {
-            Text("Reps")
-                .rqLabel()
-                .foregroundColor(RQColors.textTertiary)
-
-            Button { presentRepsEntry(set) } label: {
-                Text("\(set.reps)")
-                    .font(RQTypography.numbers)
-                    .foregroundColor(RQColors.textPrimary)
-            }
-            .buttonStyle(.plain)
-
-            if set.setType == .working, exercise.hasPrescription {
-                let isAMRAP = exercise.waveContext.flatMap { waveStep(exercise, set: set, context: $0) }?.isAMRAP == true
-                repsStatusNote(reps: set.reps, target: set.targetReps, isAMRAP: isAMRAP)
-            }
-
-            Spacer()
-
-            stepperButton(icon: "minus") {
-                if set.reps > 0, let index = liveSetIndex {
-                    viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: set.reps - 1)
-                }
-            }
-            stepperButton(icon: "plus") {
-                if let index = liveSetIndex {
-                    viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: set.reps + 1)
-                }
-            }
-        }
-        .padding(.horizontal, RQSpacing.md)
-        .padding(.vertical, RQSpacing.sm)
         .rqGlass(radius: 18)
     }
 
@@ -635,103 +672,118 @@ struct SetLoggerView: View {
     @ViewBuilder
     private func repsStatusNote(reps: Int, target: Int, isAMRAP: Bool = false) -> some View {
         let delta = reps - target
-        if isAMRAP, delta == 0 {
-            Text("\(target) is the minimum — log what you get")
-                .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.accent)
-        } else if isAMRAP, delta > 0 {
-            Text("+\(delta) past the minimum")
-                .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.stateAdvancing)
-        } else if delta == 0 {
-            Text("on target")
-                .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.stateAdvancing)
-        } else if delta > 0 {
-            Text("+\(delta) vs target")
-                .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.stateAdvancing)
-        } else {
-            Text("\(delta) vs target")
-                .font(RQFont.outfit(10, .medium))
-                .foregroundColor(RQColors.stateHolding)
+        Group {
+            if isAMRAP, delta == 0 {
+                Text("\(target) is the minimum — log what you get")
+                    .foregroundColor(RQColors.accent)
+            } else if isAMRAP, delta > 0 {
+                Text("+\(delta) past the minimum")
+                    .foregroundColor(RQColors.stateAdvancing)
+            } else if delta == 0 {
+                Text("on target")
+                    .foregroundColor(RQColors.stateAdvancing)
+            } else if delta > 0 {
+                Text("+\(delta) vs target")
+                    .foregroundColor(RQColors.stateAdvancing)
+            } else {
+                Text("\(delta) vs target")
+                    .foregroundColor(RQColors.stateHolding)
+            }
+        }
+        .font(RQTypography.footnote.weight(.medium))
+        .lineLimit(2)
+        .minimumScaleFactor(0.85)
+    }
+
+    // MARK: - Starting points
+
+    /// Weights the lifter can tap to start from when nothing is prescribed:
+    /// a warm-up's suggested ramp step, or — on a lift with no target here —
+    /// the empty bar and the last weight used for it on any day. Offered,
+    /// never applied: warm-ups and first sets stay the lifter's choice.
+    @ViewBuilder
+    private func startingPoints(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
+        let picks = startingPicks(exercise, set: set)
+        if usesLoad, set.weight <= 0, !picks.isEmpty, let index = liveSetIndex {
+            HStack(spacing: RQSpacing.sm) {
+                Text(set.setType == .warmup ? "Suggested" : "Start at")
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textTertiary)
+                ForEach(picks, id: \.label) { pick in
+                    Button {
+                        viewModel.updateWeight(exerciseIndex: exerciseIndex, setIndex: index, weight: pick.weight)
+                        if let reps = pick.reps, set.reps == 0 {
+                            viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: reps)
+                        }
+                    } label: {
+                        Text(pick.label)
+                            .font(RQTypography.footnote.weight(.medium))
+                            .foregroundColor(set.setType == .warmup ? RQColors.warmup : RQColors.accentInk)
+                            .padding(.horizontal, RQSpacing.md)
+                            .padding(.vertical, RQSpacing.sm)
+                            .background(Capsule().fill((set.setType == .warmup ? RQColors.warmup : RQColors.accent).opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
         }
     }
 
-    // MARK: - RPE Block
+    private struct StartingPick {
+        let label: String
+        let weight: Double
+        let reps: Int?
+    }
 
-    /// Whole numbers only, never prefilled: a target-seeded default would feed
-    /// fabricated effort into the progression engine. Unrated stays nil and
-    /// the engine degrades cleanly.
-    @ViewBuilder
-    private func rpeBlock(set: SetEntry) -> some View {
+    private func startingPicks(_ exercise: ExerciseLogEntry, set: SetEntry) -> [StartingPick] {
+        switch set.setType {
+        case .warmup:
+            let position = warmupPosition(of: set, in: exercise)
+            if let ramp = viewModel.waveWarmups(exerciseIndex: exerciseIndex), let step = ramp[safe: position] {
+                return [StartingPick(label: "Use \(formatWeight(step.weight)) × \(step.reps)", weight: step.weight, reps: step.reps)]
+            }
+            if let weights = viewModel.suggestedWarmupWeights(exerciseIndex: exerciseIndex) {
+                let step = [weights.warmup1, weights.warmup2][safe: position] ?? weights.warmup2
+                return step > 0 ? [StartingPick(label: "Use \(formatWeight(step))", weight: step, reps: nil)] : []
+            }
+            return []
+        case .working where !exercise.hasPrescription:
+            var picks: [StartingPick] = []
+            if isBarbell {
+                picks.append(StartingPick(label: "Bar \(formatWeight(WeightUnit.current.barWeight))", weight: WeightUnit.current.barWeight, reps: nil))
+            }
+            if let last = viewModel.lastUsedWeights[exercise.exerciseId] {
+                picks.append(StartingPick(label: "Last used \(formatWeight(last))", weight: last, reps: nil))
+            }
+            return picks
+        default:
+            return []
+        }
+    }
+
+    // MARK: - Rating
+
+    /// RPE for the set just logged, asked while resting rather than before
+    /// logging — optional, and never prefilled.
+    private func ratingCard(_ ref: ActiveWorkoutViewModel.LoggedSetRef) -> some View {
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("RPE")
-                    .rqLabel()
-                    .foregroundColor(RQColors.textTertiary)
+                Text("How hard was that set?")
+                    .font(RQTypography.subheadline)
+                    .foregroundColor(RQColors.textPrimary)
                 Spacer()
-                if let rpe = set.rpe {
-                    Text(repsLeftText(rpe: rpe))
-                        .font(RQFont.outfit(10, .medium))
-                        .foregroundColor(rpeHeat(Int(rpe)))
-                } else {
-                    Text("Optional")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-                }
+                Button("Skip") { withAnimation { viewModel.skipRating() } }
+                    .font(RQTypography.footnote)
+                    .foregroundColor(RQColors.textTertiary)
             }
-
-            HStack(spacing: 4) {
-                ForEach(1...10, id: \.self) { value in
-                    rpeChip(value: value, set: set)
-                }
+            RPEChips(selected: nil) { value in
+                withAnimation { viewModel.rateLoggedSet(ref, rpe: value) }
             }
         }
         .padding(RQSpacing.md)
-        .rqGlass(radius: 18)
-    }
-
-    @ViewBuilder
-    private func rpeChip(value: Int, set: SetEntry) -> some View {
-        let isSelected = set.rpe.map { Int($0) == value } ?? false
-        Button {
-            guard let index = liveSetIndex else { return }
-            viewModel.updateRPE(
-                exerciseIndex: exerciseIndex,
-                setIndex: index,
-                rpe: isSelected ? nil : Double(value)
-            )
-        } label: {
-            Text("\(value)")
-                .font(RQFont.outfit(13, isSelected ? .medium : .regular))
-                .foregroundColor(isSelected ? RQColors.accentInk : RQColors.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isSelected ? RQColors.accent.opacity(0.15) : Color.clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(isSelected ? RQColors.accentLight : Color.white.opacity(0.1), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func rpeHeat(_ value: Int) -> Color {
-        switch value {
-        case ...5: return RQColors.stateAdvancing
-        case 6...8: return RQColors.stateHolding
-        default: return RQColors.stateBacking
-        }
-    }
-
-    private func repsLeftText(rpe: Double) -> String {
-        let left = max(0, 10 - Int(rpe))
-        if left == 0 { return "max effort" }
-        return "\(left) rep\(left == 1 ? "" : "s") left"
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RQColors.accent.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(RQColors.accentLight.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Rest Controls + Coach
@@ -781,51 +833,150 @@ struct SetLoggerView: View {
         }
     }
 
-    // MARK: - Log Button
+    // MARK: - Bottom dock
+
+    /// Pinned below the scroll: the Undo banner for the set just logged,
+    /// then one primary action — log the live set, move on to the next
+    /// exercise, or finish the workout.
+    @ViewBuilder
+    private func bottomDock(_ exercise: ExerciseLogEntry) -> some View {
+        VStack(spacing: RQSpacing.sm) {
+            if let logged = viewModel.lastLogged, logged.exerciseIndex == exerciseIndex || exercise.supersetGroup != nil {
+                undoBanner(logged)
+            }
+
+            if let set = liveSet, !exercise.needsTrainingMax {
+                logButton(exercise, set: set)
+            } else if !exercise.needsTrainingMax {
+                if let next = viewModel.nextExercise {
+                    primaryButton(trailingIcon: "arrow.right") {
+                        Text("Next: \(next.exerciseName)")
+                    } action: {
+                        withAnimation(.easeInOut(duration: 0.2)) { viewModel.goToNextExercise() }
+                    }
+                    Text(nextSummary(next))
+                        .font(RQTypography.footnote)
+                        .foregroundColor(RQColors.textSecondary)
+                } else {
+                    primaryButton(leadingIcon: "checkmark") {
+                        Text("Finish workout")
+                    } action: {
+                        viewModel.showFinishConfirmation = true
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, RQSpacing.screenHorizontal)
+        .padding(.top, RQSpacing.sm)
+        .padding(.bottom, RQSpacing.xs)
+        .background(
+            LinearGradient(colors: [RQColors.background.opacity(0), RQColors.background.opacity(0.95)], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+        )
+        .animation(.easeInOut(duration: 0.2), value: viewModel.lastLogged)
+    }
+
+    /// "3 sets · 95 lb × 12 to start".
+    private func nextSummary(_ next: ExerciseLogEntry) -> String {
+        let working = next.sets.filter { $0.setType == .working }
+        var text = "\(working.count) set\(working.count == 1 ? "" : "s")"
+        if let first = working.first, first.reps > 0 {
+            let load = first.weight > 0 ? "\(formatWeight(first.weight)) \(weightUnit) × \(first.reps)" : "\(first.reps) reps"
+            text += " · \(load) to start"
+        }
+        return text
+    }
+
+    private func undoBanner(_ logged: ActiveWorkoutViewModel.LoggedSetRef) -> some View {
+        let set = viewModel.exercises[safe: logged.exerciseIndex]?.sets.first { $0.id == logged.setId }
+        let text = set.map { usesLoad && $0.weight > 0 ? "\(formatWeight($0.weight)) × \($0.reps)" : "\($0.reps) reps" } ?? "set"
+        return HStack(spacing: RQSpacing.sm) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(RQColors.stateAdvancing)
+            Text("Logged \(text)")
+                .font(RQTypography.callout)
+                .foregroundColor(RQColors.textPrimary)
+            Spacer()
+            Button("Undo") {
+                Task { await viewModel.undoLastLog() }
+            }
+            .font(RQTypography.callout.weight(.medium))
+            .foregroundColor(RQColors.accentInk)
+        }
+        .padding(.horizontal, RQSpacing.md)
+        .padding(.vertical, RQSpacing.sm)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(RQColors.surfaceSecondary))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(RQColors.accentLight.opacity(0.3), lineWidth: 1))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        // Gone after a few seconds; a mistake noticed later is fixed by
+        // tapping the set in the list.
+        .task(id: logged.setId) {
+            try? await Task.sleep(for: .seconds(6))
+            if viewModel.lastLogged == logged { withAnimation { viewModel.dismissLastLogged() } }
+        }
+    }
+
+    private func primaryButton<Label: View>(
+        leadingIcon: String? = nil, trailingIcon: String? = nil,
+        @ViewBuilder label: () -> Label, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: RQSpacing.sm) {
+                if let leadingIcon { Image(systemName: leadingIcon).font(.system(size: 14, weight: .bold)) }
+                label().font(RQFont.outfit(17, .medium, relativeTo: .headline)).lineLimit(1)
+                if let trailingIcon { Image(systemName: trailingIcon).font(.system(size: 14, weight: .bold)) }
+            }
+            .foregroundColor(RQColors.onAccent)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Capsule().fill(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
+            .rqGlow(RQColors.accent, radius: 14, opacity: 0.4)
+        }
+        .buttonStyle(.plain)
+    }
 
     @ViewBuilder
     private func logButton(_ exercise: ExerciseLogEntry, set: SetEntry) -> some View {
         let disabled = (usesLoad && set.weight <= 0) || set.reps <= 0 || set.isSaving
         let isWarmup = set.setType == .warmup
 
-        VStack(spacing: RQSpacing.sm) {
-            Button {
-                guard let index = liveSetIndex else { return }
-                Task {
-                    await viewModel.completeSet(exerciseIndex: exerciseIndex, setIndex: index)
-                    advanceSupersetIfNeeded()
-                }
-            } label: {
-                HStack(spacing: RQSpacing.sm) {
-                    if set.isSaving {
-                        ProgressView()
-                            .tint(isWarmup ? RQColors.warmup : RQColors.onAccent)
-                    } else {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    Text(logButtonTitle(set: set, isWarmup: isWarmup))
-                        .font(RQTypography.button)
-                }
-                .foregroundColor(isWarmup ? RQColors.warmup : RQColors.onAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(
-                    Capsule().fill(isWarmup
-                        ? AnyShapeStyle(Color.clear)
-                        : AnyShapeStyle(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
-                )
-                .overlay(Capsule().strokeBorder(isWarmup ? RQColors.warmup : Color.clear, lineWidth: 1))
-                .rqGlow(isWarmup ? .clear : RQColors.accent, radius: 14, opacity: disabled ? 0 : 0.4)
-                .opacity(disabled ? 0.35 : 1)
+        Button {
+            guard let index = liveSetIndex else { return }
+            if set.setType == .working, exercise.hasPrescription { hintShownCount += 1 }
+            Task {
+                await viewModel.completeSet(exerciseIndex: exerciseIndex, setIndex: index)
+                advanceSupersetIfNeeded()
             }
-            .disabled(disabled)
+        } label: {
+            HStack(spacing: RQSpacing.sm) {
+                if set.isSaving {
+                    ProgressView().tint(isWarmup ? RQColors.warmup : RQColors.onAccent)
+                } else {
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
+                }
+                Text(logButtonTitle(set: set, isWarmup: isWarmup))
+                    .font(RQFont.outfit(17, .medium, relativeTo: .headline))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundColor(isWarmup ? RQColors.warmup : RQColors.onAccent)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(
+                Capsule().fill(isWarmup
+                    ? AnyShapeStyle(Color.clear)
+                    : AnyShapeStyle(LinearGradient(colors: [RQColors.accentDeep, RQColors.accentLight], startPoint: .leading, endPoint: .trailing)))
+            )
+            .overlay(Capsule().strokeBorder(isWarmup ? RQColors.warmup : Color.clear, lineWidth: 1))
+            .rqGlow(isWarmup ? .clear : RQColors.accent, radius: 14, opacity: disabled ? 0 : 0.4)
+            .opacity(disabled ? 0.35 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
 
-            if set.setType == .working, exercise.hasPrescription {
-                Text("Prefilled from your target — one tap if you hit it")
-                    .font(RQTypography.caption)
-                    .foregroundColor(RQColors.textTertiary)
-            }
+        if set.setType == .working, exercise.hasPrescription, hintShownCount < 3 {
+            Text("Prefilled from your target — one tap if you hit it")
+                .font(RQTypography.footnote)
+                .foregroundColor(RQColors.textTertiary)
         }
     }
 
@@ -945,7 +1096,7 @@ struct SetLoggerView: View {
 
         VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
-                Text("This exercise")
+                Text(logged > 0 ? "This exercise · tap a set to edit" : "This exercise")
                     .rqLabel()
                     .foregroundColor(RQColors.textTertiary)
                 Spacer()
@@ -967,8 +1118,13 @@ struct SetLoggerView: View {
                     SwipeToDeleteWrapper {
                         ledgerRow(exercise, set: set, index: index)
                     } onDelete: {
-                        setToDelete = index
-                        showDeleteConfirmation = true
+                        // A logged set is removed from its edit sheet, behind
+                        // a confirmation; an unlogged one holds no data.
+                        if set.isCompleted {
+                            editing = EditTarget(index: index)
+                        } else {
+                            Task { await viewModel.removeSet(exerciseIndex: exerciseIndex, setIndex: index) }
+                        }
                     }
                 }
             }
@@ -1005,19 +1161,19 @@ struct SetLoggerView: View {
 
                 if let step {
                     Text("\(Int((step.percent * (exercise.waveContext?.sessionLoadFactor ?? 1) * 100).rounded()))% of TM" + (step.isAMRAP ? " · as many as you can" : ""))
-                        .font(RQFont.outfit(10))
+                        .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textTertiary)
                 }
 
                 if let previous {
                     Text("last · \(previousLine(previous))")
-                        .font(RQFont.outfit(10))
+                        .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textTertiary)
                 }
 
                 if let note = set.notes, !note.isEmpty {
                     Text(note)
-                        .font(RQFont.outfit(10))
+                        .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textTertiary)
                         .lineLimit(1)
                 }
@@ -1027,6 +1183,9 @@ struct SetLoggerView: View {
 
             if set.isCompleted {
                 verdictTag(set: set, previous: previous, isWave: exercise.waveContext != nil)
+                Image(systemName: "pencil")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(RQColors.textTertiary)
             } else if isLive {
                 Text("Now")
                     .rqLabel()
@@ -1043,9 +1202,8 @@ struct SetLoggerView: View {
         .opacity(set.isCompleted || isLive ? 1 : 0.55)
         .contentShape(Rectangle())
         .onTapGesture {
-            if set.isCompleted {
-                Task { await viewModel.uncompleteSet(exerciseIndex: exerciseIndex, setIndex: index) }
-            }
+            // Edit, never un-log: a stray tap used to erase a logged set.
+            if set.isCompleted { editing = EditTarget(index: index) }
         }
     }
 
@@ -1062,7 +1220,7 @@ struct SetLoggerView: View {
                 .shadow(color: color.opacity(0.5), radius: 5)
         } else {
             Text(ledgerBadgeLabel(exercise, set: set))
-                .font(RQFont.outfit(10, .medium))
+                .font(RQTypography.footnote.weight(.medium))
                 .foregroundColor(set.setType == .working ? RQColors.textTertiary : color)
                 .frame(width: 24, height: 24)
                 .overlay(
@@ -1186,42 +1344,17 @@ struct SetLoggerView: View {
 
     // MARK: - Actions
 
-    private func adjustWeight(_ set: SetEntry, by delta: Double) {
-        guard let index = liveSetIndex else { return }
-        let next = max(0, set.weight + delta)
-        viewModel.updateWeight(exerciseIndex: exerciseIndex, setIndex: index, weight: next)
+    private func adjustWeight(by delta: Double) {
+        guard let index = liveSetIndex, let set = liveSet else { return }
+        viewModel.updateWeight(exerciseIndex: exerciseIndex, setIndex: index, weight: max(0, set.weight + delta))
     }
 
-    private func presentWeightEntry(_ set: SetEntry) {
-        weightEntryText = set.weight > 0 ? formatWeight(set.weight) : ""
-        showWeightEntry = true
-    }
-
-    private func presentRepsEntry(_ set: SetEntry) {
-        repsEntryText = set.reps > 0 ? "\(set.reps)" : ""
-        showRepsEntry = true
+    private func adjustReps(by delta: Int) {
+        guard let index = liveSetIndex, let set = liveSet else { return }
+        viewModel.updateReps(exerciseIndex: exerciseIndex, setIndex: index, reps: max(0, set.reps + delta))
     }
 
     // MARK: - Helpers
-
-    private func stepperButton(_ label: String = "", icon: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Group {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                } else {
-                    Text(label)
-                        .font(RQFont.outfit(12, .medium))
-                }
-            }
-            .foregroundColor(RQColors.textPrimary)
-            .frame(width: 44, height: 44)
-            .background(Circle().fill(Color.white.opacity(0.06)))
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-    }
 
     private func workingPosition(of set: SetEntry, in exercise: ExerciseLogEntry) -> Int {
         exercise.sets.filter { $0.setType == .working }.firstIndex(where: { $0.id == set.id }) ?? 0
