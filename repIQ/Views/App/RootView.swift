@@ -105,6 +105,7 @@ struct RootView: View {
             // Clear any orphaned Live Activity from a prior crashed/killed
             // app session before anything else can request a new one.
             await LiveActivityService.shared.cleanupOrphans()
+            WatchSyncService.shared.activate()
             await appState.listenToAuthChanges()
         }
     }

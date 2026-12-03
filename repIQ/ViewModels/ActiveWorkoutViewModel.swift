@@ -518,7 +518,35 @@ final class ActiveWorkoutViewModel {
     /// push on meaningful events: set logged, exercise changed, rest started/ended.
     func pushActivityUpdate() {
         guard currentExercise != nil else { return }
-        LiveActivityService.shared.update(buildContentState())
+        let state = buildContentState()
+        LiveActivityService.shared.update(state)
+        WatchSyncService.shared.send(watchState(from: state))
+    }
+
+    /// The Watch shows the same upcoming set as the Lock Screen.
+    private func watchState(from state: WorkoutActivityAttributes.ContentState) -> WatchWorkoutState {
+        let nextGroup = allGroups[safe: currentGroupPosition + 1]
+        let kind: WatchWorkoutState.SetKind = switch state.setKind {
+        case .working: .working
+        case .warmup: .warmup
+        case .other: .other
+        }
+        return WatchWorkoutState(
+            isActive: true,
+            workoutName: dayName.isEmpty ? templateName : dayName,
+            exerciseName: state.currentExerciseName,
+            setProgress: state.setProgress.replacingOccurrences(of: "/", with: " of "),
+            setKind: kind,
+            weight: state.pendingWeight,
+            reps: state.pendingReps,
+            goalWeight: state.goalWeight,
+            goalReps: state.goalReps,
+            lastWeight: state.previousSet?.weight,
+            lastReps: state.previousSet?.reps,
+            weightUnit: state.weightUnit,
+            restEndDate: state.restEndDate,
+            nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName }
+        )
     }
 
     /// Starts the Live Activity once exercises are loaded. Called from
@@ -539,6 +567,7 @@ final class ActiveWorkoutViewModel {
             initialState: initialState
         )
         registerIntentHandlers()
+        WatchSyncService.shared.send(watchState(from: initialState))
     }
 
     /// Builds the current ContentState — used both for the initial state and
@@ -663,6 +692,7 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.logSetWithValuesHandler = nil
         WorkoutIntentBridge.shared.adjustSetHandler = nil
         WorkoutIntentBridge.shared.skipRestHandler = nil
+        WatchSyncService.shared.sendInactive()
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs

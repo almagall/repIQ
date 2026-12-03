@@ -15,6 +15,7 @@ This file is auto-loaded into every Claude session in this repo. Keep it accurat
 | Open project | `repIQ.xcodeproj` (no workspace exists) |
 | Main app target | `repIQ` (bundle: `com.repiq.repIQ`, Team: `A6A68RW9W3`) |
 | Live Activity widget target | `repIQActivity` (bundle: `com.repiq.repIQ.repIQActivity`) |
+| Watch app target | `repIQWatch` (bundle: `com.repiq.repIQ.watchkitapp`), embedded in the app; built by the `repIQ` scheme |
 | Build for sim | `xcodebuild -project repIQ.xcodeproj -scheme repIQ -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -configuration Debug build` |
 | Build widget standalone | swap scheme to `repIQActivity` |
 | Archive for App Store | `xcodebuild ... -configuration Release -destination 'generic/platform=iOS' -archivePath build/repIQ.xcarchive archive` |
@@ -82,6 +83,9 @@ repIQ/
  ├─ Info.plist
  └─ repIQ.entitlements    App Group, push (if added later)
 
+repIQWatch/                Apple Watch app target (folder-synced): repIQWatchApp, PhoneLink, WorkoutRemoteView, Assets
+Shared/                    Folder-synced into BOTH the app and the Watch app: WatchMessages.swift
+
 repIQActivity/             Live Activity widget extension target
  ├─ repIQActivityBundle.swift
  ├─ repIQActivityLiveActivity.swift  (Lock Screen + Dynamic Island layouts)
@@ -89,11 +93,11 @@ repIQActivity/             Live Activity widget extension target
  └─ repIQActivity.entitlements       Same App Group as main app
 ```
 
-Xcode 16's **filesystem-synchronized groups** are used for the main `repIQ` target — any file added under `repIQ/` is auto-included, and deleting a file removes it from the build with no `project.pbxproj` edit. The widget target uses traditional explicit references; new files for the widget target must be added to `project.pbxproj` manually (see how `WorkoutIntentBridge.swift` etc. are referenced from `../repIQ/Intents/`).
+Xcode 16's **filesystem-synchronized groups** are used for the main `repIQ` target, `repIQWatch`, `repIQTests` and `Shared/` (in both app targets) — any file added under `repIQ/` is auto-included, and deleting a file removes it from the build with no `project.pbxproj` edit. The widget target uses traditional explicit references; new files for the widget target must be added to `project.pbxproj` manually (see how `WorkoutIntentBridge.swift` etc. are referenced from `../repIQ/Intents/`).
 
 ### Current services
 
-`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `HealthKitService` (Apple Health: save finished workouts, read body weight), `CycleRestartService` (program-wide 5/3/1 restart), `InsightEngine`, `LiftStoryService` (one lift's whole history across days, and the History tab's list of lifts), `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `ProgressReportService` (Progress tab report and insight rules), `TargetAdherenceService` (grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
+`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `WatchSyncService` (iPhone side of the Watch app), `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `HealthKitService` (Apple Health: save finished workouts, read body weight), `CycleRestartService` (program-wide 5/3/1 restart), `InsightEngine`, `LiftStoryService` (one lift's whole history across days, and the History tab's list of lifts), `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `ProgressReportService` (Progress tab report and insight rules), `TargetAdherenceService` (grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
 
 `TargetAdherenceService` grades **mode-aware**: hypertrophy counts every working set (they share one prescription), ramped strength counts only the top set (the ramp is meant to feel easy, and the engine judges the top set alone), straight-set strength counts every set. The set scheme isn't in `progression_log`, so straight sets are recognised by their *stored* targets all sharing one weight; reconstructed sessions (no stored targets) keep the top-set rule because they predate straight sets. Sessions logged before targets were persisted are **reconstructed at read time** from `progression_log` — each row is the prescription the *following* session was given, so the applicable one is the last recorded before that session started. That reconstruction is exact for everything actually graded; the only thing it can't reproduce is individual ramp-up weights, which were never graded.
 
@@ -195,6 +199,17 @@ Critical to keep in your head when touching anything that writes data.
 - **Body weight:** on turning it on and on every return to the foreground (`MainTabView`), the newest Health body-mass sample is written to `profiles.body_weight_kg` (`ProfileService.updateBodyWeight`) when `BodyWeightSync.shouldApply` says so: newer than the last sample applied (`healthLastBodyWeightSample`, so an old scale reading never undoes a weight typed in the app) and different by ≥ 0.05 kg. Pure rule, tested in `BodyWeightSyncTests`.
 - iOS reports write permission but never read permission, so a denied body-weight read just looks like "no weight in Health yet"; the settings text says where to check.
 - Health data stays on the phone except that body-weight value. The App Store privacy label and privacy policy must say so.
+
+## Apple Watch (Dec 2026)
+
+**The iPhone owns the workout; the Watch is a remote.** No workout state, Supabase client or engine lives on the Watch. That keeps one source of truth (`ActiveWorkoutViewModel`), and everything a set triggers (outbox, PR check, rest, autosave, Live Activity) happens exactly as for a set logged on the phone.
+
+- **Phone → Watch:** `WatchSyncService.send(WatchWorkoutState)` from `pushActivityUpdate` and `startLiveActivity` (`watchState(from:)` maps the Live Activity's `ContentState`, so the Watch, Lock Screen and Dynamic Island always show the same upcoming set). Sent as the WatchConnectivity application context (what a Watch app opened later reads) plus a message when the Watch is reachable; only when it changed. `unregisterIntentHandlers` sends `.inactive` at finish/abandon.
+- **Watch → phone:** `WatchCommand` (`logSet`, `weightUp/Down`, `repsUp/Down`, `skipRest`) via `sendMessage`; the phone runs it through **`WorkoutIntentBridge`**, the Lock Screen's path, and replies with the new state or the bridge's error text ("Open repIQ to continue your workout."). Steppers therefore move by `weightIncrement`, like the Lock Screen, not the logger's load-grid steps.
+- **Watch screens** (`WorkoutRemoteView`): no workout / the upcoming working set (weight and reps steppers, `Log 185 × 8`, target in the header) / rest countdown with Skip and a wrist tap when it ends (while the app is on screen). Warm-ups say to log them on the phone (hard constraint #1: they're never prefilled, so the Watch has nothing to commit). Haptics play on the phone's answer, not on tap, so a failed log never feels like a success.
+- The Watch can't measure anything yet. Heart rate, calories and a workout that keeps the app alive with the wrist down (`HKWorkoutSession`) are the next phase; the Health workout is still written by the phone.
+- Debug-only: launch the Watch app with `-repIQDemo set` or `-repIQDemo rest` to see those screens with sample data.
+- Simulator: a Watch simulator must be **paired** with the iPhone one (`xcrun simctl pair <watch> <phone>`); install the embedded `repIQ.app/Watch/repIQWatch.app` on it.
 
 ## Database migrations
 
@@ -674,7 +689,7 @@ xcodebuild -project repIQ.xcodeproj -scheme repIQ \
 
 ## Things that don't exist (yet) but are on the roadmap
 
-- Apple Watch companion (hands-free logging, heart rate, mid-workout fatigue suggestions). Planned shape: the iPhone stays the owner of the workout; the Watch is a remote (same actions as `WorkoutIntentBridge`, over WatchConnectivity) plus sensors (`HKWorkoutSession` mirrored to the phone), which then adds heart rate and calories to the Health workout.
+- Apple Watch sensors: an `HKWorkoutSession` on the Watch (mirrored to the phone) for heart rate, calories and staying on screen with the wrist down; Digital Crown for weight; starting a workout from the Watch. The remote itself shipped Dec 2026 (see "Apple Watch").
 - StandBy mode view (full-screen rest timer + next-set preview when phone is on charger)
 - Critical alerts for rest-end (breakthrough DND)
 - Siri shortcuts donation ("Hey Siri, log 135 by 8") — App Intents already exist; just need shortcut donation + phrase polish
