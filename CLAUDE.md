@@ -21,7 +21,7 @@ This file is auto-loaded into every Claude session in this repo. Keep it accurat
 | Archive for App Store | `xcodebuild ... -configuration Release -destination 'generic/platform=iOS' -archivePath build/repIQ.xcarchive archive` |
 | Supabase URL | `https://yuwtotiahdmnjplrumdu.supabase.co` (config in `repIQ/Config/Supabase.swift`) |
 | App Group | `group.com.repiq.shared` (used by Live Activity intent bridging) |
-| Current shipping version | `1.5 (build 15)` (Sep 2026) — Wendler 5/3/1 + BBB on a per-exercise progression rule with training maxes, Progress tab scoped to one program, template ordering fix. Build 14 (Sep 2026) added straight-set strength + the honest program catalog, inline PR detection and crash-recovery fixes |
+| Current shipping version | `1.5 (build 18)` on TestFlight (Dec 2026) — Apple Health, the Apple Watch app (remote logging, heart rate, crown, start workouts, add sets), cool-down sets. Earlier: `1.5 (build 15)` (Sep 2026) — Wendler 5/3/1 + BBB on a per-exercise progression rule with training maxes, Progress tab scoped to one program, template ordering fix. Build 14 (Sep 2026) added straight-set strength + the honest program catalog, inline PR detection and crash-recovery fixes |
 
 ---
 
