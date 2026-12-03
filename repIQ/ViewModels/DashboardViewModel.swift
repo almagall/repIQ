@@ -11,7 +11,6 @@ final class DashboardViewModel {
     /// All dates (start of day) that had a completed workout
     var allTrainingDates: Set<Date> = []
     var isLoading = false
-    var templateCount: Int = 0
     var templates: [Template] = []
     /// The prior month's wrapped, if it's been generated and not yet viewed.
     /// Drives the dashboard banner that appears on the 1st–14th of a new month.
@@ -63,11 +62,13 @@ final class DashboardViewModel {
             let loadedSessions = try await allSessions
             totalSessionCount = loadedSessions.filter { $0.status == .completed }.count
 
-            // Compute which days this week had workouts
+            // Which days this week had workouts. `started_at` is the
+            // workout's date (a backdated one included) — the same date the
+            // time-off prompt, Progress and History use.
             let calendar = Calendar.current
             let completedDates = loadedSessions
                 .filter { $0.status == .completed }
-                .compactMap(\.completedAt)
+                .map(\.startedAt)
 
             if let weekInterval = calendar.dateInterval(of: .weekOfYear, for: Date()) {
                 weeklyTrainingDays = Set(
@@ -106,7 +107,6 @@ final class DashboardViewModel {
                 templates = cached
             }
         }
-        templateCount = templates.count
     }
 
     // MARK: - Offline cache

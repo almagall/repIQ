@@ -96,6 +96,10 @@ struct WorkoutFinalizer {
             )
         }
 
+        try await workoutService.markPRSets(
+            ids: completedWorking.filter { $0.prKind != nil }.compactMap(\.savedSetId)
+        )
+
         let newPRs = try await progressionService.detectPRs(
             exerciseId: exercise.exerciseId,
             userId: pending.userId,
@@ -112,7 +116,7 @@ struct WorkoutFinalizer {
         if exercise.progressionRule == .wave531, let context = exercise.waveContext {
             target = try await recordWaveSession(
                 exercise, context: context, completedWorking: completedWorking,
-                userId: pending.userId, workoutDayId: workoutDayId
+                userId: pending.userId, workoutDayId: workoutDayId, sessionId: pending.sessionId
             )
         } else {
             // Scoped to the workout day so the same lift on different days
@@ -133,7 +137,9 @@ struct WorkoutFinalizer {
                 repCap: exercise.repCap
             )
             if let target {
-                try await progressionService.saveTarget(target, userId: pending.userId, workoutDayId: workoutDayId)
+                try await progressionService.saveTarget(
+                    target, userId: pending.userId, workoutDayId: workoutDayId, sessionId: pending.sessionId
+                )
             }
         }
 
@@ -157,8 +163,18 @@ struct WorkoutFinalizer {
         context: WaveContext,
         completedWorking: [SavedSetState],
         userId: UUID,
-        workoutDayId: UUID?
+        workoutDayId: UUID?,
+        sessionId: UUID
     ) async throws -> ProgressionTarget {
+        if let restartTM = context.restartTrainingMax {
+            let target = CycleRestart.target(
+                exerciseId: exercise.exerciseId, trainingMax: restartTM,
+                equipment: exercise.equipment, lowered: restartTM < context.trainingMax
+            )
+            try await progressionService.saveTarget(target, userId: userId, workoutDayId: workoutDayId, sessionId: sessionId)
+            return target
+        }
+
         let topSet = completedWorking.max(by: { $0.weight < $1.weight })
         let amrap = topSet.map {
             WaveProgression.AMRAPResult(waveIndex: context.waveIndex, weight: $0.weight, reps: $0.reps)
@@ -200,7 +216,7 @@ struct WorkoutFinalizer {
             verdict: verdict,
             equipment: exercise.equipment
         )
-        try await progressionService.saveTarget(target, userId: userId, workoutDayId: workoutDayId)
+        try await progressionService.saveTarget(target, userId: userId, workoutDayId: workoutDayId, sessionId: sessionId)
         return target
     }
 }

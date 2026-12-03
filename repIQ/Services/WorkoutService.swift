@@ -320,13 +320,32 @@ struct WorkoutService: Sendable {
     }
 
     /// Updates the completed_at date of a session.
-    func updateSessionDate(sessionId: UUID, completedAt: Date) async throws {
+    /// Flags sets that ended their workout holding a PR badge. Idempotent, so
+    /// a retried finalization can run it again.
+    func markPRSets(ids: [UUID]) async throws {
+        guard !ids.isEmpty else { return }
+        try await supabase.from("workout_sets")
+            .update(["is_pr": true])
+            .in("id", values: ids.map(\.uuidString))
+            .execute()
+    }
+
+    /// Moves a session to a new date. `started_at` is the workout's date — the
+    /// time-off prompt and the Progress tab read it — so both timestamps move
+    /// by the same amount; writing only `completed_at` left History on the new
+    /// day and everything else on the old one.
+    func moveSession(_ session: WorkoutSession, to newStart: Date) async throws {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let shift = newStart.timeIntervalSince(session.startedAt)
+        var fields = ["started_at": formatter.string(from: newStart)]
+        if let completedAt = session.completedAt {
+            fields["completed_at"] = formatter.string(from: completedAt.addingTimeInterval(shift))
+        }
 
         try await supabase.from("workout_sessions")
-            .update(["completed_at": formatter.string(from: completedAt)])
-            .eq("id", value: sessionId.uuidString)
+            .update(fields)
+            .eq("id", value: session.id.uuidString)
             .execute()
     }
 

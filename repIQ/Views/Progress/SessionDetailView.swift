@@ -9,6 +9,7 @@ struct SessionDetailView: View {
     @State private var editedDate: Date = Date()
     @State private var isSaving = false
     @State private var showSummary = false
+    @State private var editError: String?
 
     private let workoutService = WorkoutService()
 
@@ -69,7 +70,7 @@ struct SessionDetailView: View {
                                 .foregroundColor(RQColors.textSecondary)
 
                             ForEach(detail.setsByExercise, id: \.exerciseId) { group in
-                                exerciseCard(name: group.name, sets: group.sets)
+                                exerciseCard(exerciseId: group.exerciseId, name: group.name, sets: group.sets)
                             }
                         }
                     }
@@ -132,6 +133,14 @@ struct SessionDetailView: View {
         .task {
             await viewModel.loadSessionDetail(sessionId: sessionId)
         }
+        .alert("Couldn't save", isPresented: Binding(
+            get: { editError != nil },
+            set: { if !$0 { editError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(editError ?? "")
+        }
         .fullScreenCover(isPresented: $showSummary) {
             if let detail = viewModel.sessionDetail {
                 let name = viewModel.templateName(for: detail.session) ?? ""
@@ -148,7 +157,7 @@ struct SessionDetailView: View {
     private func enterEditMode() {
         guard let detail = viewModel.sessionDetail else { return }
         editedSets = [:]
-        editedDate = detail.session.completedAt ?? detail.session.startedAt
+        editedDate = detail.session.startedAt
         for set in detail.sets {
             editedSets[set.id] = EditableSet(
                 weight: formatWeight(set.weight),
@@ -160,32 +169,61 @@ struct SessionDetailView: View {
     }
 
     private func saveEdits() async {
-        isSaving = true
+        guard let detail = viewModel.sessionDetail else { return }
 
-        // Save date change
-        do {
-            try await workoutService.updateSessionDate(sessionId: sessionId, completedAt: editedDate)
-        } catch {
-            // Continue with set saves
-        }
-
-        // Save set changes
-        for (setId, edited) in editedSets {
-            let weight = Double(edited.weight) ?? 0
-            let reps = Int(edited.reps) ?? 0
-            let rpe = Double(edited.rpe)
-
-            do {
-                try await workoutService.updateSet(id: setId, weight: weight, reps: reps, rpe: rpe)
-            } catch {
-                // Continue saving other sets
+        // Validate everything before writing anything: a cleared field used
+        // to save as 0, silently wiping the set.
+        var changes: [(id: UUID, weight: Double, reps: Int, rpe: Double?)] = []
+        for set in detail.sets {
+            guard let edited = editedSets[set.id] else { continue }
+            let weightText = edited.weight.replacingOccurrences(of: ",", with: ".")
+            let rpeText = edited.rpe.trimmingCharacters(in: .whitespaces)
+            guard let weight = Double(weightText), weight >= 0,
+                  let reps = Int(edited.reps), reps >= 0 else {
+                editError = "Set \(set.setNumber) needs a weight and a rep count."
+                return
+            }
+            var rpe: Double?
+            if !rpeText.isEmpty {
+                guard let value = Double(rpeText.replacingOccurrences(of: ",", with: ".")),
+                      (1...10).contains(value) else {
+                    editError = "RPE on set \(set.setNumber) must be between 1 and 10."
+                    return
+                }
+                rpe = value.rounded()
+            }
+            if weight != set.weight || reps != set.reps || rpe != set.rpe {
+                changes.append((set.id, weight, reps, rpe))
             }
         }
-        // Reload to reflect changes
+        let dateChanged = abs(editedDate.timeIntervalSince(detail.session.startedAt)) >= 60
+
+        isSaving = true
+        var failed = false
+        if dateChanged {
+            do { try await workoutService.moveSession(detail.session, to: editedDate) } catch { failed = true }
+        }
+        for change in changes {
+            do {
+                try await workoutService.updateSet(id: change.id, weight: change.weight, reps: change.reps, rpe: change.rpe)
+            } catch {
+                failed = true
+            }
+        }
+
         await viewModel.loadSessionDetail(sessionId: sessionId)
-        isEditing = false
-        editedSets = [:]
+        if dateChanged || !changes.isEmpty {
+            NotificationCenter.default.post(name: .workoutDataChanged, object: nil)
+        }
         isSaving = false
+        if failed {
+            // Stay in edit mode so nothing typed is lost; the reload above
+            // shows which values actually landed.
+            editError = "Some changes couldn't be saved. Check your connection and try again."
+        } else {
+            isEditing = false
+            editedSets = [:]
+        }
     }
 
     // MARK: - Stat Card
@@ -211,14 +249,25 @@ struct SessionDetailView: View {
 
     // MARK: - Exercise Card
 
-    private func exerciseCard(name: String, sets: [WorkoutSet]) -> some View {
+    private func exerciseCard(exerciseId: UUID, name: String, sets: [WorkoutSet]) -> some View {
         RQCard {
             VStack(alignment: .leading, spacing: RQSpacing.md) {
-                // Exercise header
+                // Exercise header; the name opens the lift's story.
                 HStack {
-                    Text(name)
-                        .font(RQTypography.headline)
-                        .foregroundColor(RQColors.textPrimary)
+                    NavigationLink {
+                        LiftStoryView(exerciseId: exerciseId, exerciseName: name)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(name)
+                                .font(RQTypography.headline)
+                                .foregroundColor(RQColors.textPrimary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(RQColors.textTertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isEditing)
 
                     Spacer()
 
@@ -237,11 +286,11 @@ struct SessionDetailView: View {
 
                 // Column headers
                 HStack(spacing: RQSpacing.sm) {
-                    Text("SET")
+                    Text("Set")
                         .frame(width: 30, alignment: .center)
                     Text("Type")
                         .frame(width: 40, alignment: .center)
-                    Text("LBS")
+                    Text(WeightUnit.current.symbol)
                         .frame(width: 56, alignment: .center)
                     Text("Reps")
                         .frame(width: 40, alignment: .center)

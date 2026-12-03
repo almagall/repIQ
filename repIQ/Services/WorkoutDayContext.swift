@@ -133,7 +133,11 @@ struct WorkoutDayContextLoader {
                 )
             }
         }
-        return WaveContext(trainingMax: trainingMax.value, waveIndex: waveIndex, pendingReview: review)
+        let restarted = latestTarget.map { CycleRestart.isRestart(decision: $0.decision, programWeek: $0.programWeek) } ?? false
+        return WaveContext(
+            trainingMax: trainingMax.value, waveIndex: waveIndex, pendingReview: review,
+            restartedCycle: restarted ? true : nil
+        )
     }
 }
 

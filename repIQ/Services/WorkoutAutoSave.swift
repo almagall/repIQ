@@ -124,4 +124,25 @@ struct SavedSetState: Codable {
     var targetWeight: Double?
     var targetReps: Int?
     var targetRPE: Double?
+    /// The set's in-workout PR badge ("weight" / "reps") as it stood at the
+    /// snapshot. Finalization writes it to `workout_sets.is_pr`; it's read
+    /// from the final state because a later set can take the badge over.
+    var prKind: String? = nil
+}
+
+extension PRType {
+    var storageKey: String {
+        switch self {
+        case .weight: return "weight"
+        case .reps: return "reps"
+        }
+    }
+
+    init?(storageKey: String?) {
+        switch storageKey {
+        case "weight": self = .weight
+        case "reps": self = .reps
+        default: return nil
+        }
+    }
 }
