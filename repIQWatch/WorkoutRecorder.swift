@@ -16,6 +16,14 @@ final class WorkoutRecorder: NSObject {
     private(set) var activeCalories: Double = 0
     /// The session this recording belongs to, once the phone has said.
     private(set) var sessionId: UUID?
+    private var startDate: Date?
+
+    /// What the Watch measured, for its end-of-workout summary.
+    struct Summary {
+        let duration: TimeInterval
+        let averageHeartRate: Double?
+        let activeCalories: Double?
+    }
 
     private let store = HKHealthStore()
     private var session: HKWorkoutSession?
@@ -54,7 +62,10 @@ final class WorkoutRecorder: NSObject {
             builder.delegate = self
             self.session = session
             self.builder = builder
+            // Ended (or reset) while permission was being asked.
+            guard status == .starting else { return }
             let start = Date()
+            startDate = start
             session.startActivity(with: start)
             try await builder.beginCollection(at: start)
             if let sessionId = self.sessionId { await addSessionMetadata(sessionId) }
@@ -79,13 +90,24 @@ final class WorkoutRecorder: NSObject {
         ])
     }
 
-    /// Ends the recording; `save` keeps it in Health, otherwise it's thrown away.
-    func end(save: Bool) async {
+    /// Ends the recording; `save` keeps it in Health, otherwise it's thrown
+    /// away. Returns what was measured, when something was recording.
+    @discardableResult
+    func end(save: Bool) async -> Summary? {
         guard let session, let builder, status == .recording else {
-            reset()
-            return
+            // A recording still starting is left alone: tearing it down here
+            // let the next update start a second one beside it.
+            if status != .starting { reset() }
+            return nil
         }
         status = .ending
+        let summary = Summary(
+            duration: Date().timeIntervalSince(startDate ?? Date()),
+            averageHeartRate: builder.statistics(for: HKQuantityType(.heartRate))?
+                .averageQuantity()?.doubleValue(for: .count().unitDivided(by: .minute())),
+            activeCalories: builder.statistics(for: HKQuantityType(.activeEnergyBurned))?
+                .sumQuantity()?.doubleValue(for: .kilocalorie())
+        )
         session.stopActivity(with: .now)
         session.end()
         do {
@@ -101,12 +123,14 @@ final class WorkoutRecorder: NSObject {
             builder.discardWorkout()
         }
         reset()
+        return summary
     }
 
     private func reset() {
         session = nil
         builder = nil
         sessionId = nil
+        startDate = nil
         heartRate = nil
         activeCalories = 0
         status = .idle
@@ -117,7 +141,11 @@ extension WorkoutRecorder: HKWorkoutSessionDelegate {
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {}
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
-        Task { @MainActor in self.reset() }
+        nonisolated(unsafe) let failed = workoutSession
+        Task { @MainActor in
+            // Only if it's still the current one, not a newer recording.
+            if failed === self.session { self.reset() }
+        }
     }
 }
 

@@ -11,6 +11,7 @@ struct TrainingMaxCard: View {
     @State private var directTrainingMaxText = ""
     @State private var entersTrainingMaxDirectly = false
     @State private var isSaving = false
+    @FocusState private var typing: Bool
 
     private var exercise: ExerciseLogEntry? { viewModel.exercises[safe: exerciseIndex] }
 
@@ -38,6 +39,15 @@ struct TrainingMaxCard: View {
                 Text("Training max")
                     .font(RQTypography.subheadline)
                     .foregroundColor(RQColors.accentInk)
+                Spacer()
+                // A decimal pad has no return key, and the workout screen
+                // has no navigation bar for a keyboard toolbar: without this
+                // the keypad covered the button that saves the max.
+                if typing {
+                    Button("Done") { typing = false }
+                        .font(RQTypography.subheadline)
+                        .foregroundColor(RQColors.accent)
+                }
             }
 
             Text("Set your \(exercise?.exerciseName.lowercased() ?? "") training max")
@@ -129,10 +139,14 @@ struct TrainingMaxCard: View {
         }
         .padding(RQSpacing.lg)
         .rqGlass(radius: 20)
-        .onAppear {
-            if oneRepMaxText.isEmpty, let estimate {
-                oneRepMaxText = format(estimate.oneRepMax.rounded())
-            }
+        .onAppear(perform: prefill)
+        // A resumed workout loads the estimate after the card is already up.
+        .onChange(of: estimate?.oneRepMax) { prefill() }
+    }
+
+    private func prefill() {
+        if oneRepMaxText.isEmpty, let estimate {
+            oneRepMaxText = format(estimate.oneRepMax.rounded())
         }
     }
 
@@ -148,6 +162,7 @@ struct TrainingMaxCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 TextField("0", text: text)
                     .keyboardType(.decimalPad)
+                    .focused($typing)
                     .font(RQTypography.numbers)
                     .foregroundColor(RQColors.textPrimary)
                     .frame(maxWidth: 90)

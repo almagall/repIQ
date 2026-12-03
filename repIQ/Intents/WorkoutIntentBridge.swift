@@ -38,6 +38,14 @@ final class WorkoutIntentBridge {
     /// (the Watch's Digital Crown) without logging it.
     var setValuesHandler: ((Double?, Int?) async throws -> Void)?
 
+    /// The Watch app's controls that have no Lock Screen button: next
+    /// exercise, finish, rate the set just logged, add rest. Kept here so
+    /// every remote command reaches the workout the same way.
+    var nextExerciseHandler: (() async throws -> Void)?
+    var finishHandler: (() async throws -> Void)?
+    var rateHandler: ((Double) async throws -> Void)?
+    var addRestHandler: ((Int) async throws -> Void)?
+
     func logSet() async throws {
         guard let handler = logSetHandler else {
             throw WorkoutIntentError.noActiveWorkout
@@ -64,6 +72,26 @@ final class WorkoutIntentBridge {
             throw WorkoutIntentError.noActiveWorkout
         }
         try await handler(weight, reps)
+    }
+
+    func nextExercise() async throws {
+        guard let handler = nextExerciseHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler()
+    }
+
+    func finishWorkout() async throws {
+        guard let handler = finishHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler()
+    }
+
+    func rate(rpe: Double) async throws {
+        guard let handler = rateHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler(rpe)
+    }
+
+    func addRest(seconds: Int) async throws {
+        guard let handler = addRestHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler(seconds)
     }
 
     func skipRest() async throws {

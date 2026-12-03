@@ -484,7 +484,9 @@ struct SetLoggerView: View {
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textSecondary)
                     Spacer()
-                    Text("pick a weight you can lift \(exercise.repRangeDisplay) times")
+                    Text(exercise.isBodyweightOnly
+                         ? "do as many clean reps as you can"
+                         : "pick a weight you can lift \(exercise.repRangeDisplay) times")
                         .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textTertiary)
                 }

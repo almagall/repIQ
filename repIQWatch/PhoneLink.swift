@@ -19,6 +19,30 @@ final class PhoneLink: NSObject {
     private(set) var isSending = false
     /// Why the last command didn't happen, in the iPhone's words.
     var message: String?
+    /// Shown after a finished workout until dismissed.
+    var summary: FinishedSummary?
+    /// Records already celebrated on the wrist (the phone keeps its PR card
+    /// up until dismissed there, so the same one arrives in every state).
+    private var seenPRs: Set<UUID> = []
+    /// Workouts the phone said have ended. A state for one of them that
+    /// arrives late must not bring it back — that restarted the recording.
+    private var endedSessions: Set<UUID> = []
+    private var setsLogged = 0
+
+    struct FinishedSummary: Equatable {
+        let sets: Int
+        let duration: TimeInterval?
+        let averageHeartRate: Double?
+        let activeCalories: Double?
+    }
+
+    /// The record to celebrate, once.
+    var unseenPR: WatchWorkoutState.WatchPR? {
+        guard state.isActive, let pr = state.pr, !seenPRs.contains(pr.id) else { return nil }
+        return pr
+    }
+
+    func markSeen(_ pr: WatchWorkoutState.WatchPR) { seenPRs.insert(pr.id) }
 
     func activate() {
         #if DEBUG
@@ -46,7 +70,7 @@ final class PhoneLink: NSObject {
     /// own feel, and the buttons don't wait for it. `done` says whether the
     /// phone did it.
     func send(_ command: WatchCommand, weight: Double? = nil, reps: Int? = nil,
-              done: ((Bool) -> Void)? = nil) {
+              rpe: Double? = nil, done: ((Bool) -> Void)? = nil) {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
             message = "Can't reach your iPhone. Keep it nearby with repIQ open."
@@ -59,6 +83,7 @@ final class PhoneLink: NSObject {
         var payload: [String: Any] = [WatchMessageKey.command: command.rawValue]
         if let weight { payload[WatchMessageKey.weight] = weight }
         if let reps { payload[WatchMessageKey.reps] = reps }
+        if let rpe { payload[WatchMessageKey.rpe] = rpe }
         session.sendMessage(payload, replyHandler: { reply in
             nonisolated(unsafe) let reply = reply
             Task { @MainActor in
@@ -70,7 +95,7 @@ final class PhoneLink: NSObject {
                 } else if !quiet {
                     WKInterfaceDevice.current().play(command == .logSet ? .success : .click)
                 }
-                if let state = WatchWorkoutState.decode(reply[WatchMessageKey.state]) { self.state = state }
+                if let state = WatchWorkoutState.decode(reply[WatchMessageKey.state]) { self.applyState(state) }
                 done?(error == nil)
             }
         }, errorHandler: { _ in
@@ -85,6 +110,22 @@ final class PhoneLink: NSObject {
 
     private func apply(_ context: [String: Any]) {
         guard let state = WatchWorkoutState.decode(context[WatchMessageKey.state]) else { return }
+        applyState(state)
+    }
+
+    private func applyState(_ state: WatchWorkoutState) {
+        if state.isActive, let id = state.sessionId, endedSessions.contains(id) { return }
+        if state.finish != nil, let id = state.sessionId {
+            // The end arrives twice (message and application context); the
+            // second copy found nothing left to stop and replaced the
+            // summary with an empty one.
+            guard !endedSessions.contains(id) else { return }
+            endedSessions.insert(id)
+        }
+        if state.isActive {
+            setsLogged = state.setsLogged
+            summary = nil
+        }
         self.state = state
         // The phone pushes the new state before it answers the command, often
         // seconds earlier; the buttons needn't wait for the answer.
@@ -97,10 +138,22 @@ final class PhoneLink: NSObject {
     /// leaves a running recording alone: the workout may be resumed.
     private func followRecording(_ state: WatchWorkoutState) {
         if let finish = state.finish {
-            guard recorder.isRecording,
-                  recorder.sessionId == nil || recorder.sessionId == state.sessionId else { return }
-            if recorder.sessionId == nil, let id = state.sessionId { recorder.tag(id) }
-            Task { await recorder.end(save: finish == .save) }
+            let sets = setsLogged
+            // Only the recording of that very workout. On launch the phone's
+            // stored state is still the *previous* workout's end; treating an
+            // untagged recording as its own stopped the new one mid-start,
+            // and the next update started a second, parallel one.
+            let mine = recorder.status == .recording
+                && recorder.sessionId != nil && recorder.sessionId == state.sessionId
+            Task {
+                let measured = mine ? await recorder.end(save: finish == .save) : nil
+                guard finish == .save, sets > 0 else { return }
+                summary = FinishedSummary(
+                    sets: sets, duration: measured?.duration,
+                    averageHeartRate: measured?.averageHeartRate,
+                    activeCalories: measured?.activeCalories
+                )
+            }
             return
         }
         guard state.isActive, state.recordsHealth else { return }
