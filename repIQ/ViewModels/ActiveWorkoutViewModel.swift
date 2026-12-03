@@ -99,7 +99,12 @@ final class ActiveWorkoutViewModel {
     var restTimerRemaining: Int = 0
     var restTimerTarget: Int = 0
     var restTimerActive = false
-    var restTimerEnabled = false
+    /// On unless the lifter turned it off (workout menu); the choice carries
+    /// over to the next workout. It used to start off every session, with
+    /// only a small clock pill to turn it on.
+    var restTimerEnabled: Bool = UserDefaults.standard.object(forKey: "restTimerEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(restTimerEnabled, forKey: "restTimerEnabled") }
+    }
     var restTimerDuration: Int = AppConstants.Defaults.restTimerSeconds
 
     /// Preset durations available for quick selection (in seconds).
@@ -455,13 +460,10 @@ final class ActiveWorkoutViewModel {
 
     /// Attempts navigation; if the current exercise has incomplete working
     /// sets, shows a confirmation alert and defers the action.
+    /// Skipping ahead is normal (busy equipment, a different order), so it
+    /// isn't questioned here; unfinished sets are listed when finishing.
     private func navigateWithCheck(_ action: @escaping () -> Void) {
-        if currentGroupHasIncompleteWorkingSets {
-            pendingNavigationAction = action
-            showIncompleteWorkingSetsAlert = true
-        } else {
-            action()
-        }
+        action()
     }
 
     /// Called when the user confirms they want to leave despite incomplete sets.
@@ -1649,6 +1651,223 @@ final class ActiveWorkoutViewModel {
         }
 
         // Compute coaching feedback for working sets
+        refreshFeedback(exerciseIndex: exerciseIndex, setIndex: setIndex)
+
+        // Start elapsed timer on first confirmed set
+        if !timerStarted {
+            startTime = Date()
+            startElapsedTimer()
+            timerStarted = true
+        }
+
+        // Superset auto-advance: if in a superset and not the last exercise,
+        // skip rest timer and scroll to next exercise in the stacked view.
+        if isInSuperset(exerciseIndex),
+           let nextIndex = nextSupersetExercise(after: exerciseIndex) {
+            // Auto-scroll to next superset exercise within stacked view (no rest)
+            scrollToExerciseIndex = nextIndex
+        } else if isInSuperset(exerciseIndex) && isLastInSuperset(exerciseIndex) {
+            // Last exercise in superset round: scroll back to first exercise for next round
+            if let firstInGroup = currentGroupIndices.first {
+                scrollToExerciseIndex = firstInGroup
+            }
+            // Start rest timer after completing the full superset round.
+            // Use the trailing set's RPE so a hard finisher earns more rest.
+            if restTimerEnabled {
+                startRestTimer(seconds: Self.smartRestSeconds(base: exercises[exerciseIndex].restSeconds, rpe: completedSet.rpe))
+            }
+        } else if restTimerEnabled {
+            // Normal flow: start rest timer, scaled by the just-completed set's RPE.
+            startRestTimer(seconds: Self.smartRestSeconds(base: exercises[exerciseIndex].restSeconds, rpe: completedSet.rpe))
+        }
+
+        // Haptic feedback — always strong for PR, medium for normal sets
+        if exercises[exerciseIndex].sets[setIndex].isPR {
+            let generator = UIImpactFeedbackGenerator(style: .heavy)
+            generator.impactOccurred()
+        } else {
+            let generator = UIImpactFeedbackGenerator(style: .medium)
+            generator.impactOccurred()
+        }
+
+        // Undo banner, and — for a working set logged without an RPE — the
+        // "how hard was that?" prompt shown while resting.
+        let ref = LoggedSetRef(exerciseIndex: exerciseIndex, setId: completedSet.id)
+        lastLogged = ref
+        pendingRating = completedSet.setType == .working && completedSet.rpe == nil ? ref : nil
+
+        // Auto-save workout state
+        saveWorkoutState()
+
+        // Update Live Activity with the new set progress (and rest timer if it
+        // was just started above). Slight redundancy with startRestTimer's own
+        // push is fine — Apple rate-limits internally.
+        pushActivityUpdate()
+    }
+
+    // MARK: - After logging: rate, undo, edit
+
+    /// A logged set, by id: indices shift when sets are added or removed.
+    struct LoggedSetRef: Equatable {
+        let exerciseIndex: Int
+        let setId: UUID
+    }
+
+    /// The set just logged, for the Undo banner.
+    var lastLogged: LoggedSetRef?
+    /// A working set logged without an RPE: rated while resting instead of
+    /// before logging, so logging an as-planned set stays one tap.
+    var pendingRating: LoggedSetRef?
+
+    private func index(of ref: LoggedSetRef) -> Int? {
+        exercises[safe: ref.exerciseIndex]?.sets.firstIndex { $0.id == ref.setId }
+    }
+
+    /// Rates the set just logged. The engine reads RPE from the finished
+    /// workout's snapshot, so setting it here is enough for progression;
+    /// the server copy is updated through the outbox. Rest is re-sized the
+    /// way it would have been had the RPE been entered before logging.
+    func rateLoggedSet(_ ref: LoggedSetRef, rpe: Double) {
+        guard let setIndex = index(of: ref) else { return }
+        let value = Self.normalizedRPE(rpe)
+        exercises[ref.exerciseIndex].sets[setIndex].rpe = value
+        queueSetUpdate(exercises[ref.exerciseIndex].sets[setIndex])
+        refreshFeedback(exerciseIndex: ref.exerciseIndex, setIndex: setIndex)
+        if restTimerActive {
+            let base = exercises[safe: ref.exerciseIndex]?.restSeconds ?? restTimerDuration
+            let sized = Self.smartRestSeconds(base: base, rpe: value)
+            let delta = sized - restTimerTarget
+            if delta != 0 { adjustRunningTimer(by: delta) }
+        }
+        pendingRating = nil
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    func skipRating() {
+        pendingRating = nil
+    }
+
+    /// Takes back the set just logged: it becomes the live set again with
+    /// its values intact, and the rest it started is cancelled.
+    func undoLastLog() async {
+        guard let ref = lastLogged, let setIndex = index(of: ref) else {
+            lastLogged = nil
+            return
+        }
+        exercises[ref.exerciseIndex].sets[setIndex].prType = nil
+        await uncompleteSet(exerciseIndex: ref.exerciseIndex, setIndex: setIndex)
+        cancelRestTimer()
+        currentExerciseIndex = ref.exerciseIndex
+        lastLogged = nil
+        pendingRating = nil
+        pushActivityUpdate()
+    }
+
+    func dismissLastLogged() {
+        lastLogged = nil
+    }
+
+    /// Corrects a logged set in place — values, RPE — without un-logging it,
+    /// which used to restart rest and lose its place. Its GOAL snapshot is
+    /// untouched, so adherence still grades it against what was asked.
+    func editLoggedSet(exerciseIndex: Int, setIndex: Int, weight: Double, reps: Int, rpe: Double?) {
+        guard exercises.indices.contains(exerciseIndex),
+              exercises[exerciseIndex].sets.indices.contains(setIndex),
+              exercises[exerciseIndex].sets[setIndex].isCompleted else { return }
+        exercises[exerciseIndex].sets[setIndex].weight = max(0, weight)
+        exercises[exerciseIndex].sets[setIndex].reps = max(0, reps)
+        exercises[exerciseIndex].sets[setIndex].rpe = Self.normalizedRPE(rpe)
+        queueSetUpdate(exercises[exerciseIndex].sets[setIndex])
+        refreshFeedback(exerciseIndex: exerciseIndex, setIndex: setIndex)
+        if pendingRating?.setId == exercises[exerciseIndex].sets[setIndex].id, rpe != nil {
+            pendingRating = nil
+        }
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    /// Queued behind the set's own insert, so it can't land first.
+    private func queueSetUpdate(_ set: SetEntry) {
+        guard let id = set.savedSetId else { return }
+        SyncOutbox.shared.enqueue(.updateSet(SetUpdateDraft(id: id, weight: set.weight, reps: set.reps, rpe: set.rpe)))
+        Task { await SyncOutbox.shared.flush() }
+    }
+
+    // MARK: - Moving through the workout
+
+    /// The first exercise of the next group, for the "Next: …" button.
+    var nextExercise: ExerciseLogEntry? {
+        guard canGoToNext, let index = allGroups[safe: currentGroupPosition + 1]?.first else { return nil }
+        return exercises[safe: index]
+    }
+
+    /// Exercises with working sets not logged, for the Finish confirmation.
+    var unfinishedExercises: [(name: String, missing: Int)] {
+        exercises.compactMap { exercise in
+            let missing = exercise.targetSets - exercise.completedWorkingSetCount
+            return missing > 0 ? (exercise.exerciseName, missing) : nil
+        }
+    }
+
+    // MARK: - Adding an exercise
+
+    /// Adds an exercise to this session only (the template is unchanged):
+    /// three working sets, no prescription — the lifter picks the load, and
+    /// the engine writes a target for it on this day once the workout ends.
+    func addExercise(_ exercise: Exercise) async {
+        var previous: [WorkoutSet] = []
+        if let userId = currentUserId {
+            let history = (try? await workoutService.fetchPreviousSetsForExercise(
+                exerciseId: exercise.id, userId: userId, workoutDayId: currentWorkoutDayId, limit: 1
+            )) ?? []
+            previous = (history.first ?? []).filter { $0.setType == .working }
+            if let baseline = try? await progressionService.fetchPRBaseline(userId: userId, exerciseId: exercise.id) {
+                prBaselines[exercise.id] = baseline
+            }
+        }
+        let sets = (1...3).map { i in
+            SetEntry(setNumber: i, setType: .working, weight: previous[safe: i - 1]?.weight ?? 0, reps: previous[safe: i - 1]?.reps ?? 0)
+        }
+        exercises.append(ExerciseLogEntry(
+            id: UUID(),
+            exerciseId: exercise.id,
+            exerciseName: exercise.name,
+            muscleGroup: exercise.muscleGroup,
+            equipment: exercise.equipment,
+            trainingMode: .hypertrophy,
+            targetSets: 3,
+            restSeconds: restTimerDuration,
+            sortOrder: (exercises.map(\.sortOrder).max() ?? 0) + 1,
+            sets: sets,
+            previousSets: previous.isEmpty ? [] : [previous],
+            progressionTarget: nil
+        ))
+        currentExerciseIndex = exercises.count - 1
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    // MARK: - Starting weights the lifter can pick
+
+    /// The last working weight logged for a lift on any day — offered as a
+    /// starting point on a lift with no prescription here. Never applied
+    /// unless tapped.
+    var lastUsedWeights: [UUID: Double] = [:]
+
+    func loadLastUsedWeight(exerciseId: UUID) async {
+        guard lastUsedWeights[exerciseId] == nil, let userId = currentUserId,
+              let weight = try? await workoutService.fetchLastWorkingWeight(exerciseId: exerciseId, userId: userId),
+              weight > 0 else { return }
+        lastUsedWeights[exerciseId] = weight
+    }
+
+    /// Coaching for a logged working set, from its GOAL snapshot and what
+    /// was logged. Re-run when the set's RPE or values change after logging.
+    private func refreshFeedback(exerciseIndex: Int, setIndex: Int) {
+        guard exercises.indices.contains(exerciseIndex),
+              exercises[exerciseIndex].sets.indices.contains(setIndex) else { return }
+        let completedSet = exercises[exerciseIndex].sets[setIndex]
         if completedSet.setType == .working {
             let exercise = exercises[exerciseIndex]
             let workingSets = exercise.sets.filter { $0.setType == .working }
@@ -1687,50 +1906,6 @@ final class ActiveWorkoutViewModel {
             setFeedback[completedSet.id] = fb
         }
 
-        // Start elapsed timer on first confirmed set
-        if !timerStarted {
-            startTime = Date()
-            startElapsedTimer()
-            timerStarted = true
-        }
-
-        // Superset auto-advance: if in a superset and not the last exercise,
-        // skip rest timer and scroll to next exercise in the stacked view.
-        if isInSuperset(exerciseIndex),
-           let nextIndex = nextSupersetExercise(after: exerciseIndex) {
-            // Auto-scroll to next superset exercise within stacked view (no rest)
-            scrollToExerciseIndex = nextIndex
-        } else if isInSuperset(exerciseIndex) && isLastInSuperset(exerciseIndex) {
-            // Last exercise in superset round: scroll back to first exercise for next round
-            if let firstInGroup = currentGroupIndices.first {
-                scrollToExerciseIndex = firstInGroup
-            }
-            // Start rest timer after completing the full superset round.
-            // Use the trailing set's RPE so a hard finisher earns more rest.
-            if restTimerEnabled {
-                startRestTimer(seconds: Self.smartRestSeconds(base: restTimerDuration, rpe: completedSet.rpe))
-            }
-        } else if restTimerEnabled {
-            // Normal flow: start rest timer, scaled by the just-completed set's RPE.
-            startRestTimer(seconds: Self.smartRestSeconds(base: restTimerDuration, rpe: completedSet.rpe))
-        }
-
-        // Haptic feedback — always strong for PR, medium for normal sets
-        if exercises[exerciseIndex].sets[setIndex].isPR {
-            let generator = UIImpactFeedbackGenerator(style: .heavy)
-            generator.impactOccurred()
-        } else {
-            let generator = UIImpactFeedbackGenerator(style: .medium)
-            generator.impactOccurred()
-        }
-
-        // Auto-save workout state
-        saveWorkoutState()
-
-        // Update Live Activity with the new set progress (and rest timer if it
-        // was just started above). Slight redundancy with startRestTimer's own
-        // push is fine — Apple rate-limits internally.
-        pushActivityUpdate()
     }
 
     func uncompleteSet(exerciseIndex: Int, setIndex: Int) async {
@@ -1889,6 +2064,9 @@ final class ActiveWorkoutViewModel {
         if let savedId = set.savedSetId {
             discardSavedSet(id: savedId)
         }
+        // Nothing left to rate or undo for a set that's gone.
+        if pendingRating?.setId == set.id { pendingRating = nil }
+        if lastLogged?.setId == set.id { lastLogged = nil }
 
         exercises[exerciseIndex].sets.remove(at: setIndex)
         renumberSets(exerciseIndex: exerciseIndex)

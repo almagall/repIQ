@@ -29,6 +29,8 @@ final class SyncOutbox {
         case createSession(SessionDraft)
         case saveSet(SetDraft)
         case deleteSet(id: UUID)
+        /// A logged set corrected or rated after the fact.
+        case updateSet(SetUpdateDraft)
         case completeSession(sessionId: UUID, durationSeconds: Int, completedAt: Date)
         case abandonSession(sessionId: UUID)
         case insertTrainingMax(TrainingMaxDraft)
@@ -42,7 +44,7 @@ final class SyncOutbox {
             case .saveSet(let draft): return draft.sessionId
             case .completeSession(let id, _, _), .abandonSession(let id): return id
             case .finalize(let pending): return pending.sessionId
-            case .deleteSet, .insertTrainingMax, .insertProgressionRow: return nil
+            case .deleteSet, .updateSet, .insertTrainingMax, .insertProgressionRow: return nil
             }
         }
     }
@@ -194,6 +196,8 @@ final class SyncOutbox {
             try await workoutService.insertSet(draft)
         case .deleteSet(let id):
             try await workoutService.deleteSet(id: id)
+        case .updateSet(let draft):
+            try await workoutService.updateSet(id: draft.id, weight: draft.weight, reps: draft.reps, rpe: draft.rpe)
         case .completeSession(let sessionId, let duration, let completedAt):
             try await workoutService.completeSession(
                 sessionId: sessionId, durationSeconds: duration, completionDate: completedAt
@@ -320,6 +324,14 @@ struct SetDraft: Codable, Sendable {
     let targetRPE: Double?
     /// When the set was logged, not when it reached the server.
     let completedAt: Date
+}
+
+/// New values for a logged set. A plain update, so replaying it is harmless.
+struct SetUpdateDraft: Codable, Sendable {
+    let id: UUID
+    let weight: Double
+    let reps: Int
+    let rpe: Double?
 }
 
 struct TrainingMaxDraft: Codable, Sendable {

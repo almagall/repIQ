@@ -7,6 +7,7 @@ struct ActiveWorkoutView: View {
     /// program, not only today's lifts.
     @State private var restartProgram = true
     @State private var showCycleRestart = false
+    @State private var showAddExercise = false
     @Bindable var viewModel: ActiveWorkoutViewModel
     let onDismiss: () -> Void
 
@@ -60,7 +61,12 @@ struct ActiveWorkoutView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(viewModel.totalCompletedSets) set\(viewModel.totalCompletedSets == 1 ? "" : "s") completed · \(formattedVolume) total volume")
+                Text(finishMessage)
+            }
+            .sheet(isPresented: $showAddExercise) {
+                ExercisePickerView { exercise in
+                    Task { await viewModel.addExercise(exercise) }
+                }
             }
             .sheet(isPresented: $showCycleRestart) {
                 if let template = viewModel.cycleRestartTemplate {
@@ -124,6 +130,20 @@ struct ActiveWorkoutView: View {
         }
     }
 
+    /// Sets logged and volume, plus any working sets left unlogged — so
+    /// skipping ahead mid-workout is never questioned, but finishing says
+    /// what's missing.
+    private var finishMessage: String {
+        var text = "\(viewModel.totalCompletedSets) set\(viewModel.totalCompletedSets == 1 ? "" : "s") completed · \(formattedVolume) total volume"
+        let unfinished = viewModel.unfinishedExercises
+        if !unfinished.isEmpty {
+            let list = unfinished.prefix(3).map { "\($0.name) (\($0.missing))" }.joined(separator: ", ")
+            let more = unfinished.count > 3 ? " and \(unfinished.count - 3) more" : ""
+            text += "\n\nNot logged: \(list)\(more)."
+        }
+        return text
+    }
+
     // MARK: - Header
 
     /// Minimize and the session menu on the left, day and clock in the
@@ -139,6 +159,27 @@ struct ActiveWorkoutView: View {
             .accessibilityLabel("Minimize workout")
 
             Menu {
+                if let exercise = viewModel.currentExercise {
+                    Button {
+                        viewModel.showExerciseSubstitution = true
+                    } label: {
+                        Label("Swap \(exercise.exerciseName)", systemImage: "arrow.left.arrow.right")
+                    }
+                }
+                Button {
+                    showAddExercise = true
+                } label: {
+                    Label("Add an exercise", systemImage: "plus")
+                }
+                Button {
+                    viewModel.restTimerEnabled.toggle()
+                } label: {
+                    Label(
+                        viewModel.restTimerEnabled ? "Rest timer: on · \(formattedRestDuration)" : "Rest timer: off",
+                        systemImage: viewModel.restTimerEnabled ? "timer" : "timer.slash"
+                    )
+                }
+                Divider()
                 if viewModel.cycleRestartTemplate != nil {
                     Button {
                         showCycleRestart = true
@@ -717,25 +758,6 @@ struct ActiveWorkoutView: View {
                     }
                 }
 
-                // Rest timer pill
-                Button {
-                    viewModel.restTimerEnabled.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock.fill")
-                            .font(.system(size: 13))
-                        if viewModel.restTimerEnabled {
-                            Text(formattedRestDuration)
-                                .font(RQTypography.caption.weight(.medium))
-                                .monospacedDigit()
-                        }
-                    }
-                    .foregroundColor(viewModel.restTimerEnabled ? RQColors.accentInk : RQColors.textTertiary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Capsule().fill(viewModel.restTimerEnabled ? RQColors.accent.opacity(0.15) : Color.white.opacity(0.06)))
-                }
-
                 // Next button
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
@@ -812,9 +834,12 @@ struct ActiveWorkoutView: View {
 
     // MARK: - Helpers
 
+    /// The current exercise's rest — what the timer runs and the Rest
+    /// figure on the set screen shows.
     private var formattedRestDuration: String {
-        let minutes = viewModel.restTimerDuration / 60
-        let seconds = viewModel.restTimerDuration % 60
+        let rest = viewModel.currentExercise?.restSeconds ?? viewModel.restTimerDuration
+        let minutes = rest / 60
+        let seconds = rest % 60
         if minutes > 0 && seconds == 0 {
             return "\(minutes)m"
         } else if minutes > 0 {
