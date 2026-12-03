@@ -87,6 +87,16 @@ struct ProfileService: Sendable {
             .execute()
     }
 
+    /// Body weight alone — what an Apple Health reading updates, without
+    /// touching the rest of the body profile.
+    func updateBodyWeight(userId: UUID, kilograms: Double) async throws {
+        struct Payload: Encodable { let body_weight_kg: Double }
+        try await supabase.from("profiles")
+            .update(Payload(body_weight_kg: kilograms))
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
     /// Updates the body / injury fields collected at onboarding. All five
     /// fields are independently nullable; passing `nil` clears the column.
     /// Storage is canonical metric (kg / cm) — call sites convert from the

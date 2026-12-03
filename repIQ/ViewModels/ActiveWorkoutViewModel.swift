@@ -1417,6 +1417,12 @@ final class ActiveWorkoutViewModel {
             sessionId: sessionId, durationSeconds: duration,
             completedAt: isBackdated ? workoutDate : finishedAt
         ))
+        // Apple Health gets its copy straight away — it's on the phone, so no
+        // signal is needed. A backdated workout keeps the day it was logged for.
+        let healthStart = isBackdated ? workoutDate : startTime
+        let healthEnd = healthStart.addingTimeInterval(TimeInterval(max(duration, 60)))
+        Task { await HealthKitService.shared.saveWorkout(sessionId: sessionId, start: healthStart, end: healthEnd) }
+
         SyncOutbox.shared.enqueue(.finalize(PendingFinalization(
             sessionId: sessionId, userId: userId, workout: snapshot
         )))

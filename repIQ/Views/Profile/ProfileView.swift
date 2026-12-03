@@ -122,6 +122,19 @@ struct ProfileView: View {
 
                             Rectangle().fill(RQColors.glassDivider).frame(height: 1)
 
+                            // Apple Health
+                            NavigationLink {
+                                AppleHealthSettingsView(viewModel: viewModel)
+                            } label: {
+                                settingsRow(
+                                    icon: "heart",
+                                    title: "Apple Health",
+                                    value: appleHealthSummary
+                                )
+                            }
+
+                            Rectangle().fill(RQColors.glassDivider).frame(height: 1)
+
                             // Notifications
                             NavigationLink {
                                 NotificationSettingsView()
@@ -293,6 +306,11 @@ struct ProfileView: View {
             parts.append("\(injuries.count) injur\(injuries.count == 1 ? "y" : "ies")")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private var appleHealthSummary: String {
+        let health = HealthKitService.shared
+        return health.savesWorkouts || health.readsBodyWeight ? "On" : "Off"
     }
 
     private func settingsRow(icon: String, title: String, value: String) -> some View {
