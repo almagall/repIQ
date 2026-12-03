@@ -64,7 +64,11 @@ final class PhoneLink: NSObject {
     }
 
     private func apply(_ context: [String: Any]) {
-        if let state = WatchWorkoutState.decode(context[WatchMessageKey.state]) { self.state = state }
+        guard let state = WatchWorkoutState.decode(context[WatchMessageKey.state]) else { return }
+        self.state = state
+        // The phone pushes the new state before it answers the command, often
+        // seconds earlier; the buttons needn't wait for the answer.
+        isSending = false
     }
 }
 
