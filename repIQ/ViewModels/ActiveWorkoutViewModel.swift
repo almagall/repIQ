@@ -595,8 +595,10 @@ final class ActiveWorkoutViewModel {
             reps: state.pendingReps,
             goalWeight: state.goalWeight,
             goalReps: state.goalReps,
-            lastWeight: state.previousSet?.weight,
-            lastReps: state.previousSet?.reps,
+            // Last session was a different 5/3/1 week; its numbers mislead
+            // (the phone's logger hides them for wave lifts too).
+            lastWeight: exercise?.waveContext == nil ? state.previousSet?.weight : nil,
+            lastReps: exercise?.waveContext == nil ? state.previousSet?.reps : nil,
             weightUnit: state.weightUnit,
             weightStep: state.weightStep,
             restEndDate: state.restEndDate,
@@ -610,7 +612,9 @@ final class ActiveWorkoutViewModel {
             lastUsedWeight: exercise.flatMap { $0.hasPrescription ? nil : lastUsedWeights[$0.exerciseId] },
             notice: notice,
             setsLogged: exercises.reduce(0) { $0 + $1.completedWorkingSetCount },
-            needsTrainingMax: exercise?.needsTrainingMax == true
+            needsTrainingMax: exercise?.needsTrainingMax == true,
+            canUndo: watchUndoRef.flatMap { index(of: $0) } != nil,
+            lastResult: watchLastResult
         )
     }
 
@@ -779,6 +783,10 @@ final class ActiveWorkoutViewModel {
             guard let self else { throw WorkoutIntentError.noActiveWorkout }
             self.adjustRunningTimer(by: seconds)
         }
+        WorkoutIntentBridge.shared.undoHandler = { [weak self] in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            try await self.undoFromWatch()
+        }
     }
 
     /// The Watch's Digital Crown: puts exact values on the upcoming working
@@ -814,6 +822,7 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.finishHandler = nil
         WorkoutIntentBridge.shared.rateHandler = nil
         WorkoutIntentBridge.shared.addRestHandler = nil
+        WorkoutIntentBridge.shared.undoHandler = nil
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs
@@ -1859,6 +1868,7 @@ final class ActiveWorkoutViewModel {
         // "how hard was that?" prompt shown while resting.
         let ref = LoggedSetRef(exerciseIndex: exerciseIndex, setId: completedSet.id)
         lastLogged = ref
+        if completedSet.setType == .working { watchUndoRef = ref }
         pendingRating = completedSet.setType == .working && completedSet.rpe == nil ? ref : nil
 
         // Auto-save workout state
@@ -1915,6 +1925,36 @@ final class ActiveWorkoutViewModel {
 
     /// Takes back the set just logged: it becomes the live set again with
     /// its values intact, and the rest it started is cancelled.
+    /// The working set the Watch can take back. Kept apart from `lastLogged`,
+    /// which the phone's Undo banner clears after a few seconds — the wrist
+    /// is usually looked at later than that.
+    var watchUndoRef: LoggedSetRef? { didSet { scheduleWatchSync() } }
+
+    /// "185 × 8 · hit target" for the working set just logged.
+    private var watchLastResult: String? {
+        guard let ref = watchUndoRef, let i = index(of: ref),
+              let exercise = exercises[safe: ref.exerciseIndex] else { return nil }
+        let set = exercise.sets[i]
+        let logged = exercise.isBodyweightOnly
+            ? "\(set.reps) reps" : "\(formatWeightForPR(set.weight)) × \(set.reps)"
+        guard set.targetReps > 0 else { return logged }
+        if !exercise.isBodyweightOnly, set.targetWeight > 0, set.weight < set.targetWeight {
+            return "\(logged) · lighter than target"
+        }
+        let delta = set.reps - set.targetReps
+        if delta > 0 { return "\(logged) · +\(delta) rep\(delta == 1 ? "" : "s")" }
+        if delta < 0 { return "\(logged) · \(-delta) short" }
+        return "\(logged) · hit target"
+    }
+
+    /// Takes back the working set the Watch shows as just logged.
+    func undoFromWatch() async throws {
+        guard let ref = watchUndoRef, index(of: ref) != nil else { throw WorkoutIntentError.noUpcomingSet }
+        lastLogged = ref
+        await undoLastLog()
+        watchUndoRef = nil
+    }
+
     func undoLastLog() async {
         guard let ref = lastLogged, let setIndex = index(of: ref) else {
             lastLogged = nil
@@ -2232,6 +2272,7 @@ final class ActiveWorkoutViewModel {
         // Nothing left to rate or undo for a set that's gone.
         if pendingRating?.setId == set.id { pendingRating = nil }
         if lastLogged?.setId == set.id { lastLogged = nil }
+        if watchUndoRef?.setId == set.id { watchUndoRef = nil }
 
         exercises[exerciseIndex].sets.remove(at: setIndex)
         renumberSets(exerciseIndex: exerciseIndex)
