@@ -63,10 +63,15 @@ final class WatchSyncService: NSObject {
 
     func sendInactive() { send(.inactive) }
 
-    private func perform(_ command: WatchCommand) async throws {
+    private func perform(_ command: WatchCommand, weight: Double?, reps: Int?) async throws {
         let bridge = WorkoutIntentBridge.shared
         switch command {
-        case .logSet: try await bridge.logSet()
+        case .setValues: try await bridge.setValues(weight: weight, reps: reps)
+        case .logSet:
+            // Values the crown dialed in that hadn't been sent yet go first,
+            // so the set is logged as the Watch showed it.
+            if weight != nil || reps != nil { try await bridge.setValues(weight: weight, reps: reps) }
+            try await bridge.logSet()
         case .weightUp: try await bridge.adjustSet(field: .weight, direction: .up)
         case .weightDown: try await bridge.adjustSet(field: .weight, direction: .down)
         case .repsUp: try await bridge.adjustSet(field: .reps, direction: .up)
@@ -79,7 +84,11 @@ final class WatchSyncService: NSObject {
         guard let raw = message[WatchMessageKey.command] as? String,
               let command = WatchCommand(rawValue: raw) else { return [:] }
         do {
-            try await perform(command)
+            try await perform(
+                command,
+                weight: (message[WatchMessageKey.weight] as? NSNumber)?.doubleValue,
+                reps: (message[WatchMessageKey.reps] as? NSNumber)?.intValue
+            )
             var reply: [String: Any] = [:]
             // The command's own state change already went out; answering with
             // the latest state too means the Watch never shows a stale value.

@@ -27,6 +27,8 @@ struct WatchWorkoutState: Codable, Equatable, Sendable {
     var lastWeight: Double?
     var lastReps: Int?
     var weightUnit: String
+    /// One step of the weight buttons and the Digital Crown.
+    var weightStep: Double = 5
     var restEndDate: Date?
     var nextExerciseName: String?
     /// The repIQ session, so the Watch's Health workout can carry its id.
@@ -69,6 +71,10 @@ enum WatchCommand: String, Codable, Sendable {
     case repsUp
     case repsDown
     case skipRest
+    /// Sets the upcoming set to the `weight` / `reps` in the message — what
+    /// the Digital Crown dialed in. Also accepted with `logSet`, so a value
+    /// still on its way is logged as shown.
+    case setValues
 }
 
 /// Keys of the WatchConnectivity dictionaries.
@@ -76,6 +82,8 @@ enum WatchMessageKey {
     static let state = "state"
     static let command = "command"
     static let error = "error"
+    static let weight = "weight"
+    static let reps = "reps"
     /// Watch → phone: the Watch is recording this session for Health, so the
     /// phone must not save a second copy.
     static let recording = "recording"
