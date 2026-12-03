@@ -33,6 +33,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>repIQ reads your body weight from Apple Health to keep your profile current, and checks your saved repIQ workouts so none is added twice.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>repIQ saves the workouts you finish to Apple Health, so they appear in Fitness and Health alongside your other training.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIAppFonts</key>

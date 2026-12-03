@@ -121,6 +121,8 @@ struct MainTabView: View {
             // change it saw while the app was running.
             if newPhase == .active {
                 Task { await SyncOutbox.shared.flush() }
+                // A weigh-in on a smart scale since last time.
+                Task { await HealthKitService.shared.syncBodyWeightIfEnabled() }
             }
         }
         .task {

@@ -201,7 +201,15 @@ struct SessionDetailView: View {
         isSaving = true
         var failed = false
         if dateChanged {
-            do { try await workoutService.moveSession(detail.session, to: editedDate) } catch { failed = true }
+            do {
+                try await workoutService.moveSession(detail.session, to: editedDate)
+                // Keep the Apple Health copy, if there is one, on the same day.
+                let length = detail.session.durationSeconds.map(TimeInterval.init)
+                    ?? detail.session.completedAt.map { $0.timeIntervalSince(detail.session.startedAt) } ?? 3600
+                await HealthKitService.shared.moveWorkout(
+                    sessionId: detail.session.id, start: editedDate, end: editedDate.addingTimeInterval(max(length, 60))
+                )
+            } catch { failed = true }
         }
         for change in changes {
             do {
