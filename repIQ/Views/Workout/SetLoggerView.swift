@@ -1141,6 +1141,10 @@ struct SetLoggerView: View {
                 Button("Failure set") {
                     withAnimation { viewModel.addSet(exerciseIndex: exerciseIndex, setType: .failure) }
                 }
+                // Optional, and never prefilled — like a warm-up.
+                Button("Cool-down set") {
+                    withAnimation { viewModel.addSet(exerciseIndex: exerciseIndex, setType: .cooldown) }
+                }
             } label: {
                 addRowLabel(label: "Set", color: RQColors.textTertiary)
             }

@@ -69,7 +69,7 @@ struct ValueEditor: View {
         VStack(spacing: 6) {
             VStack(spacing: -4) {
                 Text(display(value))
-                    .font(.system(size: 46, weight: .regular))
+                    .font(.system(size: 44, weight: .regular))
                     .monospacedDigit()
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
@@ -95,9 +95,13 @@ struct ValueEditor: View {
 
             HStack(spacing: 6) {
                 if let suggestion, value <= 0 {
-                    Button("Use \(display(suggestion))") { value = suggestion }
-                        .font(.footnote)
-                        .tint(WatchPalette.accent)
+                    Button { value = suggestion } label: {
+                        Text("Use \(display(suggestion))")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .font(.footnote)
+                    .tint(WatchPalette.accent)
                 }
                 Button {
                     typed = ""
@@ -105,6 +109,8 @@ struct ValueEditor: View {
                 } label: {
                     Label("Keypad", systemImage: "circle.grid.3x3")
                         .font(.footnote)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
             }
             .buttonStyle(.bordered)
@@ -118,7 +124,7 @@ struct ValueEditor: View {
         } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 52)
         }
         .buttonStyle(.bordered)
     }
@@ -154,7 +160,9 @@ struct ValueEditor: View {
         } label: {
             Text(label)
                 .font(.title3.weight(.medium))
-                .frame(maxWidth: .infinity, minHeight: 30)
+                .minimumScaleFactor(0.7)
+                // Keys share the height there is: 4 rows fit the smallest Watch.
+                .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 40)
                 .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
         }
         .buttonStyle(.plain)

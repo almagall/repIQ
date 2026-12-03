@@ -580,42 +580,138 @@ final class ActiveWorkoutViewModel {
         }
         let notice: String? = pendingReturn != nil ? "Welcome back: choose how to start on your iPhone."
             : pendingDeload != nil ? "Recovery suggested: choose on your iPhone." : nil
-        let kind: WatchWorkoutState.SetKind = switch state.setKind {
+        // The phone's live set, as its logger shows it (warm-ups first).
+        let liveIndex = watchLiveSetIndex
+        let live = liveIndex.flatMap { exercise?.sets[safe: $0] }
+        let kind: WatchWorkoutState.SetKind = switch live?.setType {
         case .working: .working
         case .warmup: .warmup
-        case .other: .other
+        case .drop: .drop
+        case .failure: .failure
+        case .cooldown: .cooldown
+        case nil: .other
         }
+        // "Last" is the working set at this position last time; the Lock
+        // Screen's state already matched it by set number.
+        let isLockScreenSet = live != nil && liveIndex == state.currentSetIndex && kind == .working
+        let suggestion = liveIndex.flatMap { watchSuggestion(setIndex: $0) }
+        let isBodyweight = exercise?.isBodyweightOnly == true
+        let showsLast = isLockScreenSet && exercise?.waveContext == nil
+        let progress: String = liveIndex.map { watchSetLabel(setIndex: $0) }
+            ?? state.setProgress.replacingOccurrences(of: "/", with: " of ")
+        let weight: Double? = isBodyweight ? nil : (live?.weight ?? 0)
+        let goalWeight: Double? = kind == .working && !isBodyweight ? live?.targetWeight : nil
+        let goalReps: Int = kind == .working ? (live?.targetReps ?? 0) : 0
+        let isAMRAP: Bool = kind == .working && liveIndex.map(upcomingIsAMRAP(setIndex:)) == true
+        let nextName: String? = nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName }
+        let lastUsed: Double? = exercise.flatMap { $0.hasPrescription ? nil : lastUsedWeights[$0.exerciseId] }
+        let setsLogged: Int = exercises.reduce(0) { $0 + $1.completedWorkingSetCount }
+        let canUndo: Bool = watchUndoRef.flatMap { index(of: $0) } != nil
         return WatchWorkoutState(
             isActive: true,
             workoutName: dayName.isEmpty ? templateName : dayName,
             exerciseName: state.currentExerciseName,
-            setProgress: state.setProgress.replacingOccurrences(of: "/", with: " of "),
+            setProgress: progress,
             setKind: kind,
-            weight: state.pendingWeight,
-            reps: state.pendingReps,
-            goalWeight: state.goalWeight,
-            goalReps: state.goalReps,
+            weight: weight,
+            reps: live?.reps ?? 0,
+            goalWeight: goalWeight,
+            goalReps: goalReps,
             // Last session was a different 5/3/1 week; its numbers mislead
             // (the phone's logger hides them for wave lifts too).
-            lastWeight: exercise?.waveContext == nil ? state.previousSet?.weight : nil,
-            lastReps: exercise?.waveContext == nil ? state.previousSet?.reps : nil,
+            lastWeight: showsLast ? state.previousSet?.weight : nil,
+            lastReps: showsLast ? state.previousSet?.reps : nil,
             weightUnit: state.weightUnit,
             weightStep: state.weightStep,
             restEndDate: state.restEndDate,
-            nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName },
+            nextExerciseName: nextName,
             sessionId: sessionId,
             recordsHealth: recordsOnWatch,
-            isAMRAP: state.setKind == .working && upcomingIsAMRAP(setIndex: state.currentSetIndex),
+            isAMRAP: isAMRAP,
             canGoNext: canGoToNext,
             awaitingRating: pendingRating != nil,
             pr: pr,
-            lastUsedWeight: exercise.flatMap { $0.hasPrescription ? nil : lastUsedWeights[$0.exerciseId] },
+            lastUsedWeight: lastUsed,
             notice: notice,
-            setsLogged: exercises.reduce(0) { $0 + $1.completedWorkingSetCount },
+            setsLogged: setsLogged,
+            suggestedWeight: suggestion?.weight,
+            suggestedReps: suggestion?.reps,
             needsTrainingMax: exercise?.needsTrainingMax == true,
-            canUndo: watchUndoRef.flatMap { index(of: $0) } != nil,
+            canUndo: canUndo,
             lastResult: watchLastResult
         )
+    }
+
+    /// The set the phone's logger shows as live: the first not yet logged on
+    /// the current exercise. Warm-ups sort first, so they come up first.
+    private var watchLiveSetIndex: Int? {
+        currentExercise?.sets.firstIndex { !$0.isCompleted }
+    }
+
+    /// "Set 2 of 4", "Warm-up 1", "Drop set", "Cool-down" — as on the phone.
+    private func watchSetLabel(setIndex: Int) -> String {
+        guard let exercise = currentExercise, let set = exercise.sets[safe: setIndex] else { return "" }
+        func position(_ type: SetType) -> Int {
+            (exercise.sets.filter { $0.setType == type }.firstIndex { $0.id == set.id } ?? 0) + 1
+        }
+        switch set.setType {
+        case .working:
+            let total = max(exercise.targetSets, exercise.sets.filter { $0.setType == .working }.count)
+            return "Set \(position(.working)) of \(total)"
+        case .warmup: return "Warm-up \(position(.warmup))"
+        case .drop: return "Drop set"
+        case .failure: return "Failure set"
+        case .cooldown: return "Cool-down"
+        }
+    }
+
+    /// What the phone's logger offers as a tap-to-use starting point for the
+    /// live set: a warm-up's ramp step, or the last weight used on a lift with
+    /// no prescription. Offered only; warm-ups are never prefilled.
+    private func watchSuggestion(setIndex: Int) -> (weight: Double, reps: Int?)? {
+        guard let exercise = currentExercise, let set = exercise.sets[safe: setIndex],
+              set.weight <= 0, !exercise.isBodyweightOnly else { return nil }
+        switch set.setType {
+        case .warmup:
+            let position = exercise.sets.filter { $0.setType == .warmup }.firstIndex { $0.id == set.id } ?? 0
+            if let ramp = waveWarmups(exerciseIndex: currentExerciseIndex), let step = ramp[safe: position] {
+                return (step.weight, step.reps)
+            }
+            if let weights = suggestedWarmupWeights(exerciseIndex: currentExerciseIndex) {
+                let step = [weights.warmup1, weights.warmup2][safe: position] ?? weights.warmup2
+                return step > 0 ? (step, nil) : nil
+            }
+            return nil
+        case .working where !exercise.hasPrescription:
+            return lastUsedWeights[exercise.exerciseId].map { ($0, nil) }
+        default:
+            return nil
+        }
+    }
+
+    /// Puts values on the live set (pending only; a working set's GOAL
+    /// snapshot is untouched).
+    private func setLiveSetValuesFromWatch(weight: Double?, reps: Int?) throws {
+        if currentExercise?.needsTrainingMax == true { throw WorkoutIntentError.missingTarget }
+        guard let setIndex = watchLiveSetIndex else { throw WorkoutIntentError.noUpcomingSet }
+        if let weight, currentExercise?.isBodyweightOnly != true {
+            exercises[currentExerciseIndex].sets[setIndex].weight = max(0, weight)
+        }
+        if let reps {
+            exercises[currentExerciseIndex].sets[setIndex].reps = max(0, reps)
+        }
+        pushActivityUpdate()
+    }
+
+    /// Logs the live set with the values the Watch shows.
+    private func logLiveSetFromWatch(weight: Double?, reps: Int?) async throws {
+        try setLiveSetValuesFromWatch(weight: weight, reps: reps)
+        guard let setIndex = watchLiveSetIndex,
+              let set = currentExercise?.sets[safe: setIndex] else { throw WorkoutIntentError.noUpcomingSet }
+        guard set.reps > 0, currentExercise?.isBodyweightOnly == true || set.weight > 0 else {
+            throw WorkoutIntentError.missingTarget
+        }
+        await completeSet(exerciseIndex: currentExerciseIndex, setIndex: setIndex)
     }
 
     /// The Watch records a workout happening now, when it's saved to Health.
@@ -787,6 +883,19 @@ final class ActiveWorkoutViewModel {
             guard let self else { throw WorkoutIntentError.noActiveWorkout }
             try await self.undoFromWatch()
         }
+        WorkoutIntentBridge.shared.liveSetValuesHandler = { [weak self] weight, reps in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            try self.setLiveSetValuesFromWatch(weight: weight, reps: reps)
+        }
+        WorkoutIntentBridge.shared.logLiveSetHandler = { [weak self] weight, reps in
+            guard let self else { throw WorkoutIntentError.noActiveWorkout }
+            try await self.logLiveSetFromWatch(weight: weight, reps: reps)
+        }
+        WorkoutIntentBridge.shared.addSetHandler = { [weak self] raw in
+            guard let self, let type = SetType(rawValue: raw) else { throw WorkoutIntentError.noActiveWorkout }
+            self.addSet(exerciseIndex: self.currentExerciseIndex, setType: type)
+            self.pushActivityUpdate()
+        }
     }
 
     /// The Watch's Digital Crown: puts exact values on the upcoming working
@@ -823,6 +932,9 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.rateHandler = nil
         WorkoutIntentBridge.shared.addRestHandler = nil
         WorkoutIntentBridge.shared.undoHandler = nil
+        WorkoutIntentBridge.shared.liveSetValuesHandler = nil
+        WorkoutIntentBridge.shared.logLiveSetHandler = nil
+        WorkoutIntentBridge.shared.addSetHandler = nil
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs
@@ -934,7 +1046,14 @@ final class ActiveWorkoutViewModel {
 
     // MARK: - Lifecycle
 
+    /// Set at the first call: a workout started from the Watch is begun by
+    /// the coordinator, and the workout screen's own `.task` must not start
+    /// it a second time when the app comes to the front.
+    private(set) var startRequested = false
+
     func startWorkout(template: Template, day: WorkoutDay, date: Date = Date()) async {
+        guard !startRequested else { return }
+        startRequested = true
         isLoading = true
         errorMessage = nil
         templateName = template.name

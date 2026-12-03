@@ -50,13 +50,34 @@ final class PhoneLink: NSObject {
         // launch with -repIQDemo set|rest.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-repIQDemo"), args.indices.contains(i + 1) {
-            state = WatchWorkoutState(
-                isActive: true, workoutName: "Push A", exerciseName: "Bench Press",
+            let mode = args[i + 1]
+            var demo = WatchWorkoutState(
+                isActive: true, workoutName: "Push A", exerciseName: "Barbell Bench Press",
                 setProgress: "Set 2 of 4", setKind: .working, weight: 185, reps: 8,
                 goalWeight: 185, goalReps: 8, lastWeight: 180, lastReps: 8, weightUnit: "lb",
-                restEndDate: args[i + 1] == "rest" ? Date().addingTimeInterval(95) : nil,
+                restEndDate: mode == "rest" ? Date().addingTimeInterval(95) : nil,
                 nextExerciseName: "Incline Dumbbell Press"
             )
+            demo.canGoNext = true
+            demo.canUndo = true
+            demo.lastResult = "185 × 8 · hit target"
+            switch mode {
+            case "warmup":
+                demo.setKind = .warmup
+                demo.setProgress = "Warm-up 1"
+                demo.weight = 0
+                demo.reps = 0
+                demo.goalWeight = nil
+                demo.goalReps = 0
+                demo.suggestedWeight = 95
+            case "done":
+                demo.setKind = .other
+            case "idle":
+                demo = .inactive
+            default:
+                break
+            }
+            state = demo
             return
         }
         #endif
@@ -70,7 +91,7 @@ final class PhoneLink: NSObject {
     /// own feel, and the buttons don't wait for it. `done` says whether the
     /// phone did it.
     func send(_ command: WatchCommand, weight: Double? = nil, reps: Int? = nil,
-              rpe: Double? = nil, done: ((Bool) -> Void)? = nil) {
+              rpe: Double? = nil, extra: [String: Any] = [:], done: ((Bool) -> Void)? = nil) {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
             message = "Can't reach your iPhone. Keep it nearby with repIQ open."
@@ -84,6 +105,7 @@ final class PhoneLink: NSObject {
         if let weight { payload[WatchMessageKey.weight] = weight }
         if let reps { payload[WatchMessageKey.reps] = reps }
         if let rpe { payload[WatchMessageKey.rpe] = rpe }
+        payload.merge(extra) { $1 }
         session.sendMessage(payload, replyHandler: { reply in
             nonisolated(unsafe) let reply = reply
             Task { @MainActor in
@@ -106,6 +128,38 @@ final class PhoneLink: NSObject {
                 done?(false)
             }
         })
+    }
+
+    /// Asks the phone for its programs and the up-next day. Waking the
+    /// phone's app is fine: a message from the Watch does that.
+    func loadCatalog(_ done: @escaping (Result<WatchCatalog, CatalogError>) -> Void) {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            done(.failure(.message("Can't reach your iPhone. Keep it nearby.")))
+            return
+        }
+        session.sendMessage([WatchMessageKey.command: WatchCommand.listWorkouts.rawValue], replyHandler: { reply in
+            nonisolated(unsafe) let reply = reply
+            Task { @MainActor in
+                if let catalog = WatchCatalog.decode(reply[WatchMessageKey.catalog]) {
+                    done(.success(catalog))
+                } else {
+                    done(.failure(.message(reply[WatchMessageKey.error] as? String ?? "Open repIQ on your iPhone.")))
+                }
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in done(.failure(.message("Can't reach your iPhone. Keep it nearby."))) }
+        })
+    }
+
+    struct CatalogError: Error { let text: String; static func message(_ t: String) -> CatalogError { .init(text: t) } }
+
+    /// Starts a workout day on the phone.
+    func startWorkout(programId: UUID, dayId: UUID, done: @escaping (Bool) -> Void) {
+        send(.startWorkout, extra: [
+            WatchMessageKey.templateId: programId.uuidString,
+            WatchMessageKey.dayId: dayId.uuidString,
+        ], done: done)
     }
 
     private func apply(_ context: [String: Any]) {

@@ -1,4 +1,6 @@
 import Foundation
+import Supabase
+import UIKit
 import WatchConnectivity
 
 /// The iPhone's side of the Watch app. Sends the running workout's state to
@@ -63,10 +65,19 @@ final class WatchSyncService: NSObject {
 
     func sendInactive() { send(.inactive) }
 
-    private func perform(_ command: WatchCommand, weight: Double?, reps: Int?, rpe: Double?) async throws {
+    private func perform(_ command: WatchCommand, weight: Double?, reps: Int?, rpe: Double?,
+                         message: [String: Any]) async throws {
         let bridge = WorkoutIntentBridge.shared
         switch command {
-        case .setValues: try await bridge.setValues(weight: weight, reps: reps)
+        // The Watch works on the phone's live set — warm-ups and added sets
+        // included — not only the next working set.
+        case .setValues: try await bridge.setLiveSetValues(weight: weight, reps: reps)
+        case .addSet:
+            guard let type = message[WatchMessageKey.setType] as? String else { return }
+            try await bridge.addSet(type: type)
+        case .listWorkouts, .startWorkout:
+            // Handled in `reply(to:)`: they don't need a workout running.
+            return
         case .nextExercise: try await bridge.nextExercise()
         case .finishWorkout: try await bridge.finishWorkout()
         case .rate:
@@ -75,10 +86,9 @@ final class WatchSyncService: NSObject {
         case .addRest: try await bridge.addRest(seconds: 30)
         case .undoLast: try await bridge.undoLast()
         case .logSet:
-            // Values the crown dialed in that hadn't been sent yet go first,
-            // so the set is logged as the Watch showed it.
-            if weight != nil || reps != nil { try await bridge.setValues(weight: weight, reps: reps) }
-            try await bridge.logSet()
+            // Sent with the values on the Watch's screen, so the set is
+            // logged exactly as shown.
+            try await bridge.logLiveSet(weight: weight, reps: reps)
         case .weightUp: try await bridge.adjustSet(field: .weight, direction: .up)
         case .weightDown: try await bridge.adjustSet(field: .weight, direction: .down)
         case .repsUp: try await bridge.adjustSet(field: .reps, direction: .up)
@@ -90,12 +100,15 @@ final class WatchSyncService: NSObject {
     private func reply(to message: [String: Any]) async -> [String: Any] {
         guard let raw = message[WatchMessageKey.command] as? String,
               let command = WatchCommand(rawValue: raw) else { return [:] }
+        if command == .listWorkouts { return await catalogReply() }
+        if command == .startWorkout { return await startReply(message) }
         do {
             try await perform(
                 command,
                 weight: (message[WatchMessageKey.weight] as? NSNumber)?.doubleValue,
                 reps: (message[WatchMessageKey.reps] as? NSNumber)?.intValue,
-                rpe: (message[WatchMessageKey.rpe] as? NSNumber)?.doubleValue
+                rpe: (message[WatchMessageKey.rpe] as? NSNumber)?.doubleValue,
+                message: message
             )
             var reply: [String: Any] = [:]
             // The command's own state change already went out; answering with
@@ -107,6 +120,70 @@ final class WatchSyncService: NSObject {
         } catch {
             return [WatchMessageKey.error: "Open repIQ on your iPhone."]
         }
+    }
+}
+
+// MARK: - Starting a workout from the Watch
+
+extension WatchSyncService {
+    /// The user's programs, freshest available: the server when reachable,
+    /// else the copy saved for starting offline.
+    private func loadTemplates(userId: UUID) async -> [Template] {
+        if let fresh = try? await TemplateService().fetchTemplates(userId: userId) {
+            OfflineCache.saveTemplates(fresh, userId: userId)
+            return fresh
+        }
+        return OfflineCache.loadTemplates(userId: userId) ?? []
+    }
+
+    private func catalogReply() async -> [String: Any] {
+        guard let userId = supabase.auth.currentUser?.id else {
+            return [WatchMessageKey.error: "Open repIQ on your iPhone and sign in."]
+        }
+        let background = UIApplication.shared.beginBackgroundTask(withName: "watch-catalog")
+        defer { UIApplication.shared.endBackgroundTask(background) }
+        let templates = await loadTemplates(userId: userId)
+        let lastSession = try? await WorkoutService().fetchRecentSessions(userId: userId, limit: 1).first
+        let upNext = UpNext.pick(templates: templates, lastSession: lastSession)
+        let catalog = WatchCatalog(
+            programs: templates.compactMap { template in
+                let days = (template.workoutDays ?? []).sorted { $0.sortOrder < $1.sortOrder }
+                guard !days.isEmpty else { return nil }
+                return .init(id: template.id, name: template.name, days: days.map {
+                    .init(id: $0.id, name: $0.name, summary: UpNext.summary($0))
+                })
+            },
+            upNextProgramId: upNext?.template.id,
+            upNextDayId: upNext?.day.id
+        )
+        guard let data = catalog.encoded() else { return [:] }
+        return [WatchMessageKey.catalog: data]
+    }
+
+    private func startReply(_ message: [String: Any]) async -> [String: Any] {
+        guard let userId = supabase.auth.currentUser?.id else {
+            return [WatchMessageKey.error: "Open repIQ on your iPhone and sign in."]
+        }
+        guard let coordinator = WorkoutCoordinator.current else {
+            return [WatchMessageKey.error: "Open repIQ on your iPhone."]
+        }
+        guard !coordinator.isActive else {
+            return [WatchMessageKey.error: "A workout is already running on your iPhone."]
+        }
+        guard let templateId = (message[WatchMessageKey.templateId] as? String).flatMap(UUID.init),
+              let dayId = (message[WatchMessageKey.dayId] as? String).flatMap(UUID.init) else { return [:] }
+        let background = UIApplication.shared.beginBackgroundTask(withName: "watch-start")
+        defer { UIApplication.shared.endBackgroundTask(background) }
+        let templates = OfflineCache.loadTemplates(userId: userId) ?? []
+        let known = templates.isEmpty ? await loadTemplates(userId: userId) : templates
+        guard let template = known.first(where: { $0.id == templateId }),
+              let day = template.workoutDays?.first(where: { $0.id == dayId }) else {
+            return [WatchMessageKey.error: "That workout isn't on your iPhone any more."]
+        }
+        await coordinator.startWorkoutFromWatch(template: template, day: day)
+        var reply: [String: Any] = [:]
+        if let data = lastSent?.encoded() { reply[WatchMessageKey.state] = data }
+        return reply
     }
 }
 
