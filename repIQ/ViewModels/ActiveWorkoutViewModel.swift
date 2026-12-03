@@ -545,8 +545,16 @@ final class ActiveWorkoutViewModel {
             lastReps: state.previousSet?.reps,
             weightUnit: state.weightUnit,
             restEndDate: state.restEndDate,
-            nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName }
+            nextExerciseName: nextGroup?.first.flatMap { exercises[safe: $0]?.exerciseName },
+            sessionId: sessionId,
+            recordsHealth: recordsOnWatch
         )
+    }
+
+    /// The Watch records a workout happening now, when it's saved to Health.
+    /// A backdated one is logged after the fact; its heart rate isn't this.
+    private var recordsOnWatch: Bool {
+        HealthKitService.shared.savesWorkouts && Calendar.current.isDateInToday(workoutDate)
     }
 
     /// Starts the Live Activity once exercises are loaded. Called from
@@ -568,6 +576,7 @@ final class ActiveWorkoutViewModel {
         )
         registerIntentHandlers()
         WatchSyncService.shared.send(watchState(from: initialState))
+        if recordsOnWatch { HealthKitService.shared.launchWatchWorkout() }
     }
 
     /// Builds the current ContentState — used both for the initial state and
@@ -692,7 +701,6 @@ final class ActiveWorkoutViewModel {
         WorkoutIntentBridge.shared.logSetWithValuesHandler = nil
         WorkoutIntentBridge.shared.adjustSetHandler = nil
         WorkoutIntentBridge.shared.skipRestHandler = nil
-        WatchSyncService.shared.sendInactive()
     }
 
     /// Called from `LogSetIntent.perform()` via `WorkoutIntentBridge`. Logs
@@ -1452,6 +1460,7 @@ final class ActiveWorkoutViewModel {
         let healthStart = isBackdated ? workoutDate : startTime
         let healthEnd = healthStart.addingTimeInterval(TimeInterval(max(duration, 60)))
         Task { await HealthKitService.shared.saveWorkout(sessionId: sessionId, start: healthStart, end: healthEnd) }
+        WatchSyncService.shared.endWorkout(sessionId: sessionId, finish: .save)
 
         SyncOutbox.shared.enqueue(.finalize(PendingFinalization(
             sessionId: sessionId, userId: userId, workout: snapshot
@@ -1548,6 +1557,7 @@ final class ActiveWorkoutViewModel {
         // End the Live Activity so the Lock Screen / Dynamic Island clear
         LiveActivityService.shared.endNow()
         unregisterIntentHandlers()
+        WatchSyncService.shared.endWorkout(sessionId: sessionId, finish: .discard)
 
         // A session the server never saw (started in a dead zone) is simply
         // dropped from the queue; otherwise the abandon is queued behind it.

@@ -19,11 +19,47 @@ struct WorkoutRemoteView: View {
             }
         }
         .containerBackground(WatchPalette.background.gradient, for: .navigation)
+        .toolbar {
+            if phone.recorder.isRecording {
+                ToolbarItem(placement: .topBarLeading) { HeartRateBadge(recorder: phone.recorder) }
+            }
+        }
     }
 
     // MARK: - No workout
 
+    @ViewBuilder
     private var idle: some View {
+        if phone.recorder.isRecording {
+            recordingWithoutWorkout
+        } else {
+            noWorkout
+        }
+    }
+
+    /// The phone stopped sending its workout without finishing it — its app
+    /// was closed. Resuming it on the phone picks this back up; otherwise the
+    /// lifter decides what happens to the recording.
+    private var recordingWithoutWorkout: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Text("Still recording")
+                    .font(.headline)
+                Text("Open repIQ on your iPhone to carry on, or end the recording here.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Save to Health") { phone.endRecording(save: true) }
+                    .tint(WatchPalette.accent)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(phone.recorder.sessionId == nil)
+                Button("Discard", role: .destructive) { phone.endRecording(save: false) }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var noWorkout: some View {
         VStack(spacing: 8) {
             Image(systemName: "figure.strengthtraining.traditional")
                 .font(.system(size: 34, weight: .light))
@@ -42,7 +78,7 @@ struct WorkoutRemoteView: View {
 
     private var setView: some View {
         ScrollView {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 VStack(spacing: 0) {
                     Text(state.exerciseName)
                         .font(.headline)
@@ -68,6 +104,7 @@ struct WorkoutRemoteView: View {
                         Text(logLabel)
                             .font(.headline)
                             .frame(maxWidth: .infinity)
+                            .padding(.vertical, -2)
                     }
                     .tint(WatchPalette.accent)
                     .buttonStyle(.borderedProminent)
@@ -98,7 +135,7 @@ struct WorkoutRemoteView: View {
             stepButton("minus", down)
             VStack(spacing: -3) {
                 Text(value)
-                    .font(.system(size: 26, weight: .light))
+                    .font(.system(size: 23, weight: .light))
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                 Text(unit)
@@ -116,7 +153,7 @@ struct WorkoutRemoteView: View {
         } label: {
             Image(systemName: symbol)
                 .font(.footnote.weight(.semibold))
-                .frame(width: 36, height: 36)
+                .frame(width: 32, height: 32)
                 .background(Circle().fill(.white.opacity(0.14)))
         }
         .buttonStyle(.plain)
@@ -182,6 +219,22 @@ private struct RestView: View {
     private var nextSet: String {
         let set = state.weight.map { "\(weightText($0)) × \(state.reps)" } ?? "\(state.reps) reps"
         return "\(state.exerciseName) · \(set)"
+    }
+}
+
+/// Live heart rate beside the clock while the Watch records the workout.
+private struct HeartRateBadge: View {
+    var recorder: WorkoutRecorder
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "heart.fill")
+                .foregroundStyle(.red)
+                .symbolEffect(.pulse, options: .repeating, isActive: recorder.heartRate != nil)
+            Text(recorder.heartRate.map { "\(Int($0.rounded()))" } ?? "--")
+                .monospacedDigit()
+        }
+        .font(.footnote.weight(.semibold))
     }
 }
 

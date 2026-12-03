@@ -7,7 +7,14 @@ import WatchKit
 /// iPhone sent and sends commands back. The Watch keeps no workout of its own.
 @Observable
 final class PhoneLink: NSObject {
+    /// One per app: the app delegate reaches it when the phone launches the
+    /// Watch app for a workout.
+    static let shared = PhoneLink()
+
+    let recorder = WorkoutRecorder()
     private(set) var state: WatchWorkoutState = .inactive
+    /// The session the phone was last told this Watch is recording.
+    private var announcedRecording: UUID?
     /// A command is on its way; buttons wait for the answer.
     private(set) var isSending = false
     /// Why the last command didn't happen, in the iPhone's words.
@@ -69,6 +76,56 @@ final class PhoneLink: NSObject {
         // The phone pushes the new state before it answers the command, often
         // seconds earlier; the buttons needn't wait for the answer.
         isSending = false
+        followRecording(state)
+    }
+
+    /// Starts, tags and ends the Health recording as the phone's workout
+    /// starts and ends. A plain "no workout" (the phone app relaunched, say)
+    /// leaves a running recording alone: the workout may be resumed.
+    private func followRecording(_ state: WatchWorkoutState) {
+        if let finish = state.finish {
+            guard recorder.isRecording,
+                  recorder.sessionId == nil || recorder.sessionId == state.sessionId else { return }
+            if recorder.sessionId == nil, let id = state.sessionId { recorder.tag(id) }
+            Task { await recorder.end(save: finish == .save) }
+            return
+        }
+        guard state.isActive, state.recordsHealth else { return }
+        if let id = state.sessionId { recorder.tag(id) }
+        Task {
+            await recorder.start(sessionId: state.sessionId)
+            announceRecording()
+        }
+    }
+
+    /// Tells the phone not to save its own copy of this workout. Queued
+    /// (`transferUserInfo`), so it arrives even if the phone isn't reachable now.
+    private func announceRecording() {
+        guard recorder.status == .recording, let id = recorder.sessionId,
+              announcedRecording != id, WCSession.default.activationState == .activated else { return }
+        announcedRecording = id
+        let note = [WatchMessageKey.recording: id.uuidString]
+        // A message lands at once when the phone is reachable; the queued
+        // copy covers the times it isn't. Receiving both is harmless.
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(note, replyHandler: nil, errorHandler: nil)
+        }
+        WCSession.default.transferUserInfo(note)
+    }
+
+    /// The phone launched this app to record a workout (`startWatchApp`).
+    func startRecordingFromLaunch() {
+        activate()
+        Task {
+            await recorder.start(sessionId: state.sessionId)
+            announceRecording()
+        }
+    }
+
+    /// From the Watch itself, when the phone can't say (its app was closed
+    /// mid-workout and not resumed).
+    func endRecording(save: Bool) {
+        Task { await recorder.end(save: save) }
     }
 }
 

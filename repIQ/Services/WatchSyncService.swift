@@ -11,6 +11,35 @@ final class WatchSyncService: NSObject {
     private var session: WCSession? { WCSession.isSupported() ? WCSession.default : nil }
     private var lastSent: WatchWorkoutState?
 
+    private static let recordingKey = "watchRecordingSessions"
+
+    /// Whether a Watch is there to record a workout: paired, with the app.
+    var canRecordOnWatch: Bool {
+        guard let session, session.activationState == .activated else { return false }
+        return session.isPaired && session.isWatchAppInstalled
+    }
+
+    /// The Watch said it's recording this session for Apple Health, so the
+    /// phone doesn't save a copy of its own (it would have no heart rate and
+    /// would be a duplicate). Kept on disk: the workout may finish after the
+    /// app was relaunched and the workout recovered.
+    func isWatchRecording(_ sessionId: UUID) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: Self.recordingKey) ?? []).contains(sessionId.uuidString)
+    }
+
+    private func markWatchRecording(_ id: String) {
+        var ids = UserDefaults.standard.stringArray(forKey: Self.recordingKey) ?? []
+        guard !ids.contains(id) else { return }
+        ids.append(id)
+        UserDefaults.standard.set(Array(ids.suffix(20)), forKey: Self.recordingKey)
+    }
+
+    /// The workout ended: the Watch saves its recording (`.save`) or throws
+    /// it away (`.discard`), then shows "no workout".
+    func endWorkout(sessionId: UUID, finish: WatchWorkoutState.Finish) {
+        send(.ended(sessionId: sessionId, finish: finish))
+    }
+
     func activate() {
         guard let session, session.delegate == nil else { return }
         session.delegate = self
@@ -77,6 +106,16 @@ extension WatchSyncService: WCSessionDelegate {
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
         // Switching to another paired Watch: activate again for the new one.
         session.activate()
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let id = userInfo[WatchMessageKey.recording] as? String else { return }
+        Task { @MainActor in self.markWatchRecording(id) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let id = message[WatchMessageKey.recording] as? String else { return }
+        Task { @MainActor in self.markWatchRecording(id) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {

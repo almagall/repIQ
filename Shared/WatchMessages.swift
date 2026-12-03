@@ -29,6 +29,21 @@ struct WatchWorkoutState: Codable, Equatable, Sendable {
     var weightUnit: String
     var restEndDate: Date?
     var nextExerciseName: String?
+    /// The repIQ session, so the Watch's Health workout can carry its id.
+    var sessionId: UUID?
+    /// The Watch records this workout for Apple Health (heart rate,
+    /// calories) — on when saving to Health is, never for a backdated one.
+    var recordsHealth: Bool = false
+    /// Set on the last state of a workout: what the Watch does with the
+    /// workout it recorded.
+    var finish: Finish?
+
+    enum Finish: String, Codable, Sendable {
+        /// Finished on the phone: save it to Health.
+        case save
+        /// Abandoned: throw the recording away (the phone saves nothing either).
+        case discard
+    }
 
     static let inactive = WatchWorkoutState(
         isActive: false, workoutName: "", exerciseName: "", setProgress: "",
@@ -36,6 +51,13 @@ struct WatchWorkoutState: Codable, Equatable, Sendable {
         lastWeight: nil, lastReps: nil, weightUnit: "lb", restEndDate: nil,
         nextExerciseName: nil
     )
+
+    static func ended(sessionId: UUID, finish: Finish) -> WatchWorkoutState {
+        var state = inactive
+        state.sessionId = sessionId
+        state.finish = finish
+        return state
+    }
 }
 
 /// What the Watch asks the iPhone to do. Each maps to one action the Lock
@@ -54,6 +76,9 @@ enum WatchMessageKey {
     static let state = "state"
     static let command = "command"
     static let error = "error"
+    /// Watch → phone: the Watch is recording this session for Health, so the
+    /// phone must not save a second copy.
+    static let recording = "recording"
 }
 
 extension WatchWorkoutState {

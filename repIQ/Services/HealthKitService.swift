@@ -68,6 +68,9 @@ final class HealthKitService {
         guard savesWorkouts, isAvailable,
               store.authorizationStatus(for: workoutType) == .sharingAuthorized,
               end > start else { return }
+        // The Watch recorded this one, with heart rate and calories, and
+        // saves it itself.
+        if WatchSyncService.shared.isWatchRecording(sessionId) { return }
         if await savedWorkoutExists(sessionId) { return }
 
         let configuration = HKWorkoutConfiguration()
@@ -86,6 +89,18 @@ final class HealthKitService {
             // Health is a copy; the workout itself is safe in repIQ.
             builder.discardWorkout()
         }
+    }
+
+    /// Opens the Watch app into a workout session, so it records heart rate
+    /// and calories (and stays on with the wrist down) for this workout.
+    func launchWatchWorkout() {
+        guard savesWorkouts, isAvailable,
+              store.authorizationStatus(for: workoutType) == .sharingAuthorized,
+              WatchSyncService.shared.canRecordOnWatch else { return }
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = .traditionalStrengthTraining
+        configuration.locationType = .indoor
+        store.startWatchApp(with: configuration) { _, _ in }
     }
 
     /// A workout's date was edited in History: Health samples can't be
