@@ -100,8 +100,6 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: - My Templates Section
-
     // MARK: - Header
 
     private var greeting: String {
@@ -212,73 +210,25 @@ struct DashboardView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder
+    /// No templates yet: the only way into a first workout.
     private var templatesSection: some View {
-        if templateListViewModel.templates.isEmpty && !templateListViewModel.isLoading {
-            // Empty state — no templates yet
-            RQCard {
-                VStack(spacing: RQSpacing.md) {
-                    Image(systemName: "rectangle.stack.badge.plus")
-                        .font(.system(size: 28))
-                        .foregroundColor(RQColors.textTertiary)
-
-                    Text("No templates yet")
-                        .font(RQTypography.headline)
-                        .foregroundColor(RQColors.textPrimary)
-
-                    Text("Create a custom template or browse proven programs")
-                        .font(RQTypography.caption)
-                        .foregroundColor(RQColors.textTertiary)
-                        .multilineTextAlignment(.center)
-
-                    Button {
-                        showNewTemplateOptions = true
-                    } label: {
-                        Text("Get started")
-                            .font(RQTypography.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(RQColors.background)
-                            .padding(.horizontal, RQSpacing.xl)
-                            .padding(.vertical, RQSpacing.sm)
-                            .background(RQColors.accent)
-                            .cornerRadius(RQRadius.medium)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, RQSpacing.md)
+        VStack(spacing: RQSpacing.md) {
+            RQIconBadge(systemName: "rectangle.stack.badge.plus", size: 44)
+            Text("No templates yet")
+                .font(RQTypography.headline)
+                .foregroundColor(RQColors.textPrimary)
+            Text("Create your own template or pick a proven program.")
+                .font(RQTypography.caption)
+                .foregroundColor(RQColors.textSecondary)
+                .multilineTextAlignment(.center)
+            Button("Get started") {
+                showNewTemplateOptions = true
             }
-        } else {
-            // Single card linking to full template management
-            NavigationLink {
-                TemplateManagementView(viewModel: templateListViewModel)
-            } label: {
-                RQCard {
-                    HStack {
-                        VStack(alignment: .leading, spacing: RQSpacing.xs) {
-                            Text("Templates")
-                                .font(RQTypography.label)
-                                .foregroundColor(RQColors.textSecondary)
-
-                            let count = templateListViewModel.templates.count
-                            Text("\(count) template\(count == 1 ? "" : "s")")
-                                .font(RQTypography.numbers)
-                                .foregroundColor(RQColors.textPrimary)
-
-                            Text("View & manage your templates")
-                                .font(RQTypography.caption)
-                                .foregroundColor(RQColors.textTertiary)
-                        }
-                        Spacer()
-                        Image(systemName: "rectangle.stack.fill")
-                            .font(.system(size: 24))
-                            .foregroundColor(RQColors.accent)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(RQColors.textTertiary)
-                    }
-                }
-            }
+            .buttonStyle(.rqPrimaryCompact)
         }
+        .frame(maxWidth: .infinity)
+        .padding(RQSpacing.lg)
+        .rqGlass(radius: 22)
     }
 
     // MARK: - Activity Card (Week / Calendar toggle)
@@ -317,9 +267,13 @@ struct DashboardView: View {
     // MARK: - Week View
 
     private var weekView: some View {
-        let dayLabels = ["S", "M", "T", "W", "T", "F", "S"]
-        let calendarIndices = [0, 1, 2, 3, 4, 5, 6]
-        let today = Calendar.current.component(.weekday, from: Date()) - 1
+        // Columns follow the locale's first weekday, matching the week
+        // `dateInterval(of: .weekOfYear)` counts and History's month grid.
+        let calendar = Calendar.current
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let calendarIndices = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
+        let dayLabels = calendarIndices.map { symbols[$0] }
+        let today = calendar.component(.weekday, from: Date()) - 1
         let trainedCount = viewModel.weeklyTrainingDays.count
 
         return VStack(spacing: RQSpacing.md) {
@@ -401,7 +355,8 @@ struct DashboardView: View {
             }
 
             // Day headers
-            let dayHeaders = ["S", "M", "T", "W", "T", "F", "S"]
+            let symbols = calendar.veryShortStandaloneWeekdaySymbols
+            let dayHeaders = (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { i in
                     Text(dayHeaders[i])
@@ -458,7 +413,7 @@ struct DashboardView: View {
             return []
         }
 
-        let firstWeekday = calendar.component(.weekday, from: firstOfMonth) - 1 // 0=Sun
+        let firstWeekday = (calendar.component(.weekday, from: firstOfMonth) - calendar.firstWeekday + 7) % 7
         var days: [Date?] = Array(repeating: nil, count: firstWeekday)
 
         for day in range {
@@ -473,54 +428,39 @@ struct DashboardView: View {
     // MARK: - Welcome Card
 
     private var welcomeCard: some View {
-        RQCard {
-            VStack(alignment: .leading, spacing: RQSpacing.md) {
-                HStack {
-                    Image(systemName: "hand.wave.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(RQColors.accent)
-
-                    Text("Your program is ready")
-                        .font(RQTypography.headline)
-                        .foregroundColor(RQColors.textPrimary)
-
-                    Spacer()
-
-                    Button {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            hasSeenWelcomeCard = true
-                        }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(RQColors.textTertiary)
-                            .frame(width: 24, height: 24)
-                            .background(RQColors.surfaceTertiary)
-                            .clipShape(Circle())
-                    }
-                }
-
-                Text("Tap Start Workout to begin your first session. Your first few workouts help the app learn your strength levels — after that, you will get personalized targets.")
-                    .font(RQTypography.caption)
-                    .foregroundColor(RQColors.textSecondary)
-
+        VStack(alignment: .leading, spacing: RQSpacing.md) {
+            HStack(alignment: .top) {
+                Text("Your program is ready")
+                    .font(RQTypography.headline)
+                    .foregroundColor(RQColors.textPrimary)
+                Spacer()
                 Button {
-                    hasSeenWelcomeCard = true
-                    if !viewModel.templates.isEmpty {
-                        showTemplatePicker = true
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        hasSeenWelcomeCard = true
                     }
                 } label: {
-                    Text("Start first workout")
-                        .font(RQTypography.caption)
-                        .fontWeight(.bold)
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, RQSpacing.sm)
-                        .background(RQColors.accent)
-                        .cornerRadius(RQRadius.medium)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(RQColors.textTertiary)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("Dismiss")
+            }
+
+            Text("Your first couple of workouts show repIQ where your strength is. After that, every set comes with a target.")
+                .font(RQTypography.footnote)
+                .foregroundColor(RQColors.textSecondary)
+
+            Button("Start first workout") {
+                hasSeenWelcomeCard = true
+                if !viewModel.templates.isEmpty {
+                    showTemplatePicker = true
                 }
             }
+            .buttonStyle(.rqPrimary)
         }
+        .padding(RQSpacing.lg)
+        .rqGlass(radius: 22, highlighted: true)
     }
 
     // MARK: - Template Picker Sheet (with inline day selection via NavigationStack push)

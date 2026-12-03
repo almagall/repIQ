@@ -3,6 +3,10 @@ import SwiftUI
 struct ActiveWorkoutView: View {
     /// The long-layoff TM cut in the welcome-back prompt; on by default.
     @State private var cutTrainingMax = true
+    /// Welcome-back prompt: restart the 5/3/1 cycle on every day of the
+    /// program, not only today's lifts.
+    @State private var restartProgram = true
+    @State private var showCycleRestart = false
     @Bindable var viewModel: ActiveWorkoutViewModel
     let onDismiss: () -> Void
 
@@ -57,6 +61,11 @@ struct ActiveWorkoutView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("\(viewModel.totalCompletedSets) set\(viewModel.totalCompletedSets == 1 ? "" : "s") completed · \(formattedVolume) total volume")
+            }
+            .sheet(isPresented: $showCycleRestart) {
+                if let template = viewModel.cycleRestartTemplate {
+                    CycleRestartSheet(template: template, workout: viewModel)
+                }
             }
             .alert("Abandon workout?", isPresented: $viewModel.showAbandonConfirmation) {
                 Button("Abandon", role: .destructive) {
@@ -130,6 +139,14 @@ struct ActiveWorkoutView: View {
             .accessibilityLabel("Minimize workout")
 
             Menu {
+                if viewModel.cycleRestartTemplate != nil {
+                    Button {
+                        showCycleRestart = true
+                    } label: {
+                        Label("Restart 5/3/1 cycle", systemImage: "arrow.counterclockwise")
+                    }
+                    Divider()
+                }
                 Button(role: .destructive) {
                     viewModel.showAbandonConfirmation = true
                 } label: {
@@ -439,12 +456,21 @@ struct ActiveWorkoutView: View {
     private func returnBanner(_ pending: ActiveWorkoutViewModel.PendingReturn) -> some View {
         let weeks = pending.daysAway / 7
         let away = weeks >= 2 ? "\(weeks) weeks" : "\(pending.daysAway) days"
-        let cut = pending.offersTrainingMaxCut && cutTrainingMax
+        let everywhere = pending.offersProgramRestart && restartProgram
+        // Restarting the whole program is a deliberate reset, so the TM
+        // choice is offered with it whatever the time away.
+        let offersCut = pending.offersTrainingMaxCut || everywhere
+        let cut = offersCut && cutTrainingMax
         var parts: [String] = []
-        if !pending.restartNames.isEmpty {
+        if everywhere {
+            parts.append("every 5/3/1 lift in \(viewModel.templateName) starts the cycle over at the 5s week")
+            if cut { parts.append("training maxes drop 10%") }
+        } else if !pending.restartNames.isEmpty {
             parts.append("\(Self.listed(pending.restartNames)) restart\(pending.restartNames.count == 1 ? "s" : "") at the 5s week")
         }
-        if cut {
+        if everywhere {
+            // Covered above.
+        } else if cut {
             let names = pending.trainingMaxIndices.compactMap { viewModel.exercises[safe: $0]?.exerciseName }
             parts.append("\(Self.listed(names))'s training max drops 10%")
         } else if !pending.waveEaseNames.isEmpty {
@@ -471,13 +497,31 @@ struct ActiveWorkoutView: View {
                 .foregroundColor(RQColors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if pending.offersTrainingMaxCut {
+            if pending.offersProgramRestart {
+                Toggle(isOn: $restartProgram) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Restart the cycle on every day")
+                            .font(RQTypography.subheadline)
+                            .foregroundColor(RQColors.textPrimary)
+                        Text("Every 5/3/1 lift in the program goes back to the 5s week, not just today's.")
+                            .font(RQTypography.caption)
+                            .foregroundColor(RQColors.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(RQColors.accent)
+                .padding(.vertical, RQSpacing.xs)
+            }
+
+            if offersCut {
                 Toggle(isOn: $cutTrainingMax) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lower training max 10%")
                             .font(RQTypography.subheadline)
                             .foregroundColor(RQColors.textPrimary)
-                        Text("Recommended after a month off. The whole next cycle runs lighter.")
+                        Text(everywhere
+                             ? "The program's reset. Every lift's next cycle runs lighter."
+                             : "Recommended after a month off. The whole next cycle runs lighter.")
                             .font(RQTypography.caption)
                             .foregroundColor(RQColors.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -488,8 +532,14 @@ struct ActiveWorkoutView: View {
             }
 
             HStack(spacing: RQSpacing.sm) {
-                Button("Ease back in") {
-                    withAnimation { viewModel.easeBackIn(cutTrainingMax: cutTrainingMax) }
+                Button(everywhere ? "Restart cycle" : "Ease back in") {
+                    if everywhere {
+                        Task {
+                            await viewModel.restartCycleEverywhere(cutTrainingMax: cut)
+                        }
+                    } else {
+                        withAnimation { viewModel.easeBackIn(cutTrainingMax: cutTrainingMax) }
+                    }
                 }
                 .buttonStyle(.rqPrimaryCompact)
 
@@ -497,6 +547,17 @@ struct ActiveWorkoutView: View {
                     withAnimation { viewModel.continueAsPlanned() }
                 }
                 .buttonStyle(.rqOutline)
+            }
+
+            if everywhere {
+                Button {
+                    showCycleRestart = true
+                } label: {
+                    Text("Choose which lifts to lower")
+                        .font(RQTypography.footnote)
+                        .foregroundColor(RQColors.accentInk)
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(RQSpacing.md)

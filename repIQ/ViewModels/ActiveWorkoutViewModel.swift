@@ -76,6 +76,9 @@ final class ActiveWorkoutViewModel {
         let easeIndices: [Int]
         /// Every 5/3/1 lift with a TM, for the long-layoff TM cut.
         let trainingMaxIndices: [Int]
+        /// Other days of the program run 5/3/1 lifts too, so the cycle can be
+        /// restarted on every day at once (`restartCycleEverywhere`).
+        var offersProgramRestart = false
 
         /// After about a month away the book resets the TM 10%; the prompt
         /// offers it (on by default) alongside easing back in.
@@ -104,6 +107,9 @@ final class ActiveWorkoutViewModel {
 
     // MARK: - Context
     private(set) var templateName: String = ""
+    /// The program this workout belongs to, for a program-wide cycle restart.
+    /// Nil after crash recovery, where the restart isn't offered.
+    private var template: Template?
     private(set) var dayName: String = ""
     private(set) var timerStarted = false
 
@@ -769,6 +775,7 @@ final class ActiveWorkoutViewModel {
         isLoading = true
         errorMessage = nil
         templateName = template.name
+        self.template = template
         dayName = day.name
 
         guard let userId = currentUserId else {
@@ -789,6 +796,11 @@ final class ActiveWorkoutViewModel {
         currentWorkoutDayId = day.id
         startTime = date
         workoutDate = date
+
+        // A cycle restart queued moments ago should land before the server is read.
+        if SyncOutbox.shared.hasPendingProgramChange {
+            await SyncOutbox.shared.flush(waitingAtMost: .seconds(5))
+        }
 
         // 2–3. History, targets, training maxes and PR marks: from the server
         //      when it answers, otherwise the last copy saved on this phone.
@@ -948,20 +960,30 @@ final class ActiveWorkoutViewModel {
         //     performance deload waits behind it (the view shows one prompt
         //     at a time) and is kept as the lighter option if they ease in.
         if let away = TimeAway.daysAway(sessionDates: context.recentSessionDates ?? [], startingAt: date) {
+            // A lift whose cycle was just restarted program-wide is already at
+            // the 5s week on the TM the lifter chose; easing it again would
+            // double the cut.
+            let fresh = { (i: Int) in self.exercises[i].waveContext?.restartedCycle != true }
             let restart = exercises.indices.filter { i in
-                guard exercises[i].progressionRule == .wave531, let index = exercises[i].waveContext?.waveIndex else { return false }
+                guard exercises[i].progressionRule == .wave531, fresh(i),
+                      let index = exercises[i].waveContext?.waveIndex else { return false }
                 return index == 1 || index == 2
             }
             // The deload week is already light; the 5s week gets 90%.
             let waveEase = exercises.indices.filter { i in
-                exercises[i].progressionRule == .wave531 && exercises[i].waveContext?.waveIndex == 0
+                exercises[i].progressionRule == .wave531 && fresh(i) && exercises[i].waveContext?.waveIndex == 0
             }
             let withTrainingMax = exercises.indices.filter { i in
-                exercises[i].progressionRule == .wave531 && exercises[i].waveContext != nil
+                exercises[i].progressionRule == .wave531 && fresh(i) && exercises[i].waveContext != nil
+            }
+            let otherWaveDays = (template.workoutDays ?? []).contains { other in
+                other.id != day.id && (other.exercises ?? []).contains { $0.progressionRule == .wave531 }
             }
             let flaggedForDeload = Set(pendingDeload?.exerciseIndices ?? [])
             let ease = exercises.indices.filter { i in
                 exercises[i].progressionRule == .autoregulated
+                    // Already lowered by a cycle restart: lowering again would double it.
+                    && !CycleRestart.isEase(reasoning: exercises[i].progressionTarget?.reasoning)
                     && !exercises[i].previousSets.isEmpty
                     && !flaggedForDeload.contains(i)
                     && exercises[i].sets.contains { $0.setType == .working && $0.weight > 0 }
@@ -973,6 +995,7 @@ final class ActiveWorkoutViewModel {
                     waveEaseIndices: waveEase,
                     easeIndices: ease,
                     trainingMaxIndices: withTrainingMax,
+                    offersProgramRestart: otherWaveDays && !(restart.isEmpty && waveEase.isEmpty),
                     restartNames: restart.map { exercises[$0].exerciseName },
                     waveEaseNames: waveEase.map { exercises[$0].exerciseName },
                     easeNames: ease.map { exercises[$0].exerciseName }
@@ -1091,7 +1114,102 @@ final class ActiveWorkoutViewModel {
             exercises[i].sets = Self.waveSetEntries(context: context, waveIndex: context.waveIndex, equipment: exercises[i].equipment)
         }
 
-        for i in pending.easeIndices where exercises.indices.contains(i) {
+        easeEngineLifts(pending.easeIndices)
+
+        pendingReturn = nil
+        pendingDeload = nil
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    /// Ease back in, restarting the cycle on every day of the program rather
+    /// than only today's: each 5/3/1 lift's next session, whatever day it's
+    /// on, runs the 5s week, from a TM lowered 10% when `cutTrainingMax`.
+    /// Today's lifts restart now; other engine lifts today start at 90%, as
+    /// with `easeBackIn`. Queued, so it works without signal.
+    func restartCycleEverywhere(cutTrainingMax: Bool) async {
+        guard let pending = pendingReturn, let template, let userId = currentUserId else { return }
+        let plan = await CycleRestartService().plan(
+            userId: userId, days: template.workoutDays ?? [], lowerTrainingMax: cutTrainingMax
+        )
+        applyCycleRestart(plan)
+        easeEngineLifts(pending.easeIndices)
+        pendingReturn = nil
+        pendingDeload = nil
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    // MARK: - Cycle restart mid-workout
+
+    /// The program this workout belongs to, when it runs 5/3/1 anywhere — the
+    /// workout menu then offers a cycle restart.
+    var cycleRestartTemplate: Template? {
+        guard let template, (template.workoutDays ?? []).contains(where: { day in
+            (day.exercises ?? []).contains { $0.progressionRule == .wave531 }
+        }) else { return nil }
+        return template
+    }
+
+    /// What a restart does to today's 5/3/1 lifts: the untouched ones switch
+    /// to the 5s week now; ones with sets logged keep them and restart when
+    /// the workout finishes.
+    var cycleRestartToday: (now: [String], afterFinish: [String]) {
+        var now: [String] = [], later: [String] = []
+        for exercise in exercises where exercise.progressionRule == .wave531 && exercise.waveContext != nil {
+            if exercise.sets.contains(where: \.isCompleted) { later.append(exercise.exerciseName) }
+            else { now.append(exercise.exerciseName) }
+        }
+        return (now, later)
+    }
+
+    /// Restart the program's cycle from inside a workout (the restart sheet,
+    /// from the workout menu or the welcome-back prompt). Today's wave lifts
+    /// follow `cycleRestartToday`; a lift already logged carries
+    /// `restartTrainingMax` so its finalization writes the restart instead of
+    /// advancing the wave — without that the session's own row, written after
+    /// the restart, would put this day back mid-cycle (and a deload week would
+    /// run the cycle-end verdict on top of the cut). Other lifts chosen for
+    /// lowering on today's day drop 10% in place, on the sets not yet logged;
+    /// their rows aren't queued, since this workout writes its own when it
+    /// finishes. The sheet answers the welcome-back prompt, so it's cleared.
+    func restartCycle(_ plan: CycleRestart.Plan) {
+        applyCycleRestart(plan)
+        let today = Set(plan.eases.filter { $0.dayId == currentWorkoutDayId }.map(\.exerciseId))
+        easeEngineLifts(exercises.indices.filter {
+            exercises[$0].progressionRule != .wave531 && today.contains(exercises[$0].exerciseId)
+        })
+        pendingReturn = nil
+        saveWorkoutState()
+        pushActivityUpdate()
+    }
+
+    /// Queues the program-wide restart and applies it to today's wave lifts.
+    private func applyCycleRestart(_ plan: CycleRestart.Plan) {
+        guard let userId = currentUserId else { return }
+        CycleRestartService().apply(plan, userId: userId, skippingTargetsOn: currentWorkoutDayId)
+
+        for i in exercises.indices where exercises[i].progressionRule == .wave531 {
+            guard var context = exercises[i].waveContext,
+                  let lift = plan.lifts.first(where: { $0.exerciseId == exercises[i].exerciseId }) else { continue }
+            if exercises[i].sets.contains(where: \.isCompleted) {
+                context.restartTrainingMax = lift.newTrainingMax
+                exercises[i].waveContext = context
+                continue
+            }
+            context.trainingMax = lift.newTrainingMax
+            context.waveIndex = 0
+            context.sessionLoadFactor = nil
+            context.restartedCycle = true
+            context.pendingReview = nil
+            exercises[i].waveContext = context
+            exercises[i].sets = Self.waveSetEntries(context: context, waveIndex: 0, equipment: exercises[i].equipment)
+        }
+    }
+
+    /// Engine lifts' working sets at 90% of the plan, rounded down to the grid.
+    private func easeEngineLifts(_ indices: [Int]) {
+        for i in indices where exercises.indices.contains(i) {
             let grid = WeightUnit.current.loadGrid(for: exercises[i].equipment)
             for j in exercises[i].sets.indices
             where !exercises[i].sets[j].isCompleted && exercises[i].sets[j].setType == .working && exercises[i].sets[j].weight > 0 {
@@ -1110,11 +1228,6 @@ final class ActiveWorkoutViewModel {
                 )
             }
         }
-
-        pendingReturn = nil
-        pendingDeload = nil
-        saveWorkoutState()
-        pushActivityUpdate()
     }
 
     /// Keep today's prescription. A performance deload waiting behind the
@@ -1861,7 +1974,8 @@ final class ActiveWorkoutViewModel {
                         savedSetId: set.savedSetId,
                         targetWeight: set.targetWeight,
                         targetReps: set.targetReps,
-                        targetRPE: set.targetRPE
+                        targetRPE: set.targetRPE,
+                        prKind: set.prType?.storageKey
                     )
                 },
                 originalExerciseId: exercise.originalExerciseId,
@@ -1924,6 +2038,7 @@ final class ActiveWorkoutViewModel {
                     )
                     entry.isCompleted = savedSet.isCompleted
                     entry.savedSetId = savedSet.savedSetId
+                    entry.prType = PRType(storageKey: savedSet.prKind)
                     return entry
                 },
                 previousSets: [],

@@ -15,7 +15,7 @@ This file is auto-loaded into every Claude session in this repo. Keep it accurat
 | Open project | `repIQ.xcodeproj` (no workspace exists) |
 | Main app target | `repIQ` (bundle: `com.repiq.repIQ`, Team: `A6A68RW9W3`) |
 | Live Activity widget target | `repIQActivity` (bundle: `com.repiq.repIQ.repIQActivity`) |
-| Build for sim | `xcodebuild -project repIQ.xcodeproj -scheme repIQ -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -configuration Debug build` |
+| Build for sim | `xcodebuild -project repIQ.xcodeproj -scheme repIQ -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -configuration Debug build` |
 | Build widget standalone | swap scheme to `repIQActivity` |
 | Archive for App Store | `xcodebuild ... -configuration Release -destination 'generic/platform=iOS' -archivePath build/repIQ.xcarchive archive` |
 | Supabase URL | `https://yuwtotiahdmnjplrumdu.supabase.co` (config in `repIQ/Config/Supabase.swift`) |
@@ -73,7 +73,7 @@ repIQ/
  │   ├─ Profile/          Profile tab
  │   ├─ Templates/        Template + WorkoutDay editing
  │   ├─ Workout/          ActiveWorkout, SetLogger (hero-ring logger), PR celebration, mini-bar, summary
- │   ├─ History/          Past sessions
+ │   ├─ History/          Past sessions, lift index, lift story
  │   ├─ Goals/            Goal setting
  │   └─ Components/       RQCard, RQButton, RQTextField, RPESelector, etc.
  ├─ Intents/              LiveActivityIntent definitions + WorkoutIntentBridge
@@ -93,7 +93,7 @@ Xcode 16's **filesystem-synchronized groups** are used for the main `repIQ` targ
 
 ### Current services
 
-`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `InsightEngine`, `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `ProgressReportService` (Progress tab report and insight rules), `TargetAdherenceService` (grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
+`AnalyticsService` (history aggregates; much of it now unread since the Progress rebuild), `AuthService`, `DigestService` (Monthly Wrapped), `ExerciseLibraryService`, `ExportService`, `GoalService`, `GymService` (Profile "set your gym" — vestigial without gym leaderboards, kept for now), `CycleRestartService` (program-wide 5/3/1 restart), `InsightEngine`, `LiftStoryService` (one lift's whole history across days, and the History tab's list of lifts), `LiveActivityService`, `NetworkMonitor`, `NotificationService`, `OfflineSetQueue`, `ProfileService`, `ProgressionService`, `SetFeedbackEngine`, `ProgressReportService` (Progress tab report and insight rules), `TargetAdherenceService` (grades logged sets against stored targets), `TemplateService`, `TrainingMaxService` (per-lift training max rows for 5/3/1), `WaveProgression` (pure 5/3/1 rule — percent tables, cycle-end verdict, journal row), `WidgetService`, `WorkoutAutoSave`, `WorkoutService`, `WrappedArchetype` (Rep Sheet "style" card — internal name kept).
 
 `TargetAdherenceService` grades **mode-aware**: hypertrophy counts every working set (they share one prescription), ramped strength counts only the top set (the ramp is meant to feel easy, and the engine judges the top set alone), straight-set strength counts every set. The set scheme isn't in `progression_log`, so straight sets are recognised by their *stored* targets all sharing one weight; reconstructed sessions (no stored targets) keep the top-set rule because they predate straight sets. Sessions logged before targets were persisted are **reconstructed at read time** from `progression_log` — each row is the prescription the *following* session was given, so the applicable one is the last recorded before that session started. That reconstruction is exact for everything actually graded; the only thing it can't reproduce is individual ramp-up weights, which were never graded.
 
@@ -140,7 +140,7 @@ Critical to keep in your head when touching anything that writes data.
 ### Layer 1: Supabase remote (primary source of truth)
 
 - Completed sets, sessions, profile, goals, PRs, monthly wrapped.
-- Tables of note (still live): `workout_sessions`, `workout_sets`, `exercises`, `templates`, `workout_days`, `workout_day_exercises`, `profiles`, `personal_records`, `goals`, `training_maxes` (Sep 2026), and the monthly-digest tables. `progression_log.mesocycle_week`, unused since the initial schema, now carries a wave lift's next wave index.
+- Tables of note (still live): `workout_sessions`, `workout_sets`, `exercises`, `templates`, `workout_days`, `workout_day_exercises`, `profiles`, `personal_records`, `goals`, `training_maxes` (Sep 2026), and the monthly-digest tables. `progression_log.session_id` (Dec 2026) links each row to the session that produced it. `progression_log.mesocycle_week`, unused since the initial schema, now carries a wave lift's next wave index.
 - `workout_sets` carries the **per-set target snapshot** (`target_weight`, `target_reps`, `target_rpe`, added Aug 2026 in `20260823_set_targets.sql`). Nullable, written only for working sets the engine prescribed. Rows logged before that migration are NULL — `progression_log` can reconstruct hypertrophy straight sets and strength top sets for older sessions, but **not** individual ramp-up weights, which only ever existed on `SetEntry`.
 - **Deferred/idle tables:** the social/gamification tables (`iq_points_ledger`, `user_badges`, `feed_items`, `feed_reactions`, `feed_comments`, `friendships`, `clubs`, `club_members`, `user_presence`, league columns, etc.) still exist in the database but the client no longer reads or writes them. Their migrations remain under `supabase/`. Leave them; re-wiring them is a future-release task.
 - Profile is auto-created by a DB trigger on auth signup. If email confirmation delays the trigger, `RootView.AppState.syncUsernameFromMetadata()` patches the username on next sign-in (`repIQ/Views/App/RootView.swift`).
@@ -255,7 +255,28 @@ At `startWorkout`, if this workout day hasn't been trained for its usual rhythm 
   - Nothing else persists; the engine judges what was actually lifted.
 - It's stateless like the deload prompt, worked out from dates at every start. It takes precedence: a pending performance deload waits behind it (kept as the lighter option on Ease back in, offered next on Continue), and the proactive time-based deload suggestion is skipped after time off.
 - Per-set feedback and the summary grade use each set's own GOAL snapshot, not a target re-derived from `progressionTarget` — otherwise a wave session, an eased-back return or an applied deload is graded against numbers the lifter was never given.
+- **Restart the cycle on every day** (Dec 2026): when other days of the program run 5/3/1 too, the prompt also offers this (on by default), along with the 10% TM cut whatever the time away. Choosing it runs `restartCycleEverywhere`: a program-wide `CycleRestart` (below), today's 5/3/1 lifts rebuilt at the 5s week from the chosen TM, other lifts eased to 90% as usual. Not offered after crash recovery (the VM has no template then).
 - Not done yet: lowering a 5/3/1 training max by hand, and a "too heavy today" adjustment in the logger.
+
+### Cycle restart (`CycleRestart`, `CycleRestartService`, `CycleRestartSheet`)
+
+Restart a program's 5/3/1 cycle on **every day at once**: each wave lift's next session, whichever day it's on, runs the 5s week, optionally from a TM lowered 10% (`.reset` rows). Offered where the decision is made, not on the program screen (which is for editing structure):
+
+- **Start sheet** (`StartWorkoutSheet`): each 5/3/1 day carries its week ("Week 3 of 4 · 5/3/1", `CycleRestartService.weeks` → `CycleRestart.weekByDay`, offline copy as fallback), and each 5/3/1 program has a "Restart cycle" action. Days drift out of step (one at week 3, another at week 1), which is what a program-wide restart fixes.
+- **Welcome-back prompt**, after time off (above).
+- **Workout menu** (⋯, above Abandon; `cycleRestartTemplate`, nil after crash recovery). Today's 5/3/1 lifts split: untouched ones switch to the 5s week now; ones with sets logged keep them and carry `WaveContext.restartTrainingMax`, so `WorkoutFinalizer.recordWaveSession` writes the restart row ("5s week next", from that TM) instead of advancing the wave or running a cycle-end verdict. Without that, the session's own row — written after the restart — would put the day back mid-cycle, and a deload week would cut the TM twice. Abandoning still leaves the restart in place (its rows were queued when chosen). A welcome-back prompt still showing loses its 5/3/1 options.
+
+`CycleRestartSheet` (one sheet for all of these, and "Choose which lifts to lower" in the welcome-back prompt): **every 5/3/1 lift always restarts** (or the days drift out of step again); **which lifts drop 10% is picked** — all, a whole day, or single lifts, as nested checkboxes, all on by default. A 5/3/1 lift's pick lowers its TM (keyed by exercise, `CycleRestart.trainingMaxKey`, one TM however many days); any other lift's pick lowers its next target on that day (keyed by day + exercise, `targetKey`), rounded down onto the load grid. Bodyweight lifts and lifts with no target yet are listed but can't be picked. "Review changes" opens a **confirmation screen** listing every change, with "Restart cycle" / "Go back"; nothing is queued before it. From inside a workout it also says which of today's lifts switch now and which restart at the finish.
+
+- **A lowered non-5/3/1 target** is a journal row with `decision = maintain` and the exact reasoning `CycleRestart.easeReasoning` — that string is the marker (`isEase`): the time-off prompt skips such a lift (no second 10%), and the lift story shows it as part of the restart, not as a decision on the session before it. The engine then progresses from what's actually lifted.
+- In a workout, lowered lifts on today's day drop 10% in place on the sets not yet logged, and no row is queued for today's day (`drafts(skippingTargetsOn:)`) — the finished workout writes its own.
+
+- **Stored as journal rows, no schema change:** one `progression_log` row per (wave lift, day), `decision = wave`, `mesocycle_week = 0`, the 5s week's top set as target. A completed session never writes that pair (a finished 5s/3s/5-3-1 week names the next wave; a finished deload writes a verdict), so `CycleRestart.isRestart` identifies it, and older clients read it as "5s week next", which is right. The cycle-end verdict only reads rows naming weeks 1–3, so a restart row never counts as an AMRAP.
+- **Queued through `SyncOutbox`** (`.insertProgressionRow`, insert-or-ignore on a client id, dated when chosen), TMs before rows. Works offline, and lands after any workout still syncing. Each day's offline copy is patched to match, and `startWorkout` waits up to 5s for a queued restart before reading the server, so the next start can't prescribe and cache the old wave.
+- **No double cut:** `WaveContext.restartedCycle` (latest row is a restart) keeps the time-off prompt from restarting or easing those lifts again.
+- Lifts without a TM are skipped (they start at the 5s week once one is set). Engine lifts, including BBB's 5×10, are untouched.
+- The lift story shows a restart as its own event ("Cycle restarted · next: 5s week · 160 × 5+") with its TM change beside it, never as a decision attached to the session before it; one event per date, since a mid-workout restart writes its day's row twice (when chosen, and at the finish).
+- Only 5/3/1 exists as a cycle rule today; a future cycle program would add its own restart to `CycleRestart.plan`.
 
 ### Program rules: 5/3/1 (`WaveProgression`, `ProgressionRule.wave531`)
 
@@ -413,6 +434,20 @@ Loads are generation-guarded, and a failed fetch keeps the last report on screen
 - the adherence drill-in (`ExerciseTargetView`): prescribed vs achieved, where you miss
 
 Targets hit is now one figure on the lift screen. `TargetAdherenceService` and `AnalyticsService.fetchProgressionRate` remain: the Home ring still uses the latter. Long-range history lives in the monthly Rep Sheet.
+
+### History (`repIQ/Views/History/WorkoutHistoryView.swift`)
+
+- **Month grid** of trained days, then a **Your lifts** link, then sessions grouped This week / Last week / Earlier. A workout's date is its `started_at` everywhere (History, Home, Progress, the time-off prompt); editing a past workout's date moves `started_at` and `completed_at` together (`WorkoutService.moveSession`). Week columns follow the locale's first weekday.
+- **Waiting to sync:** workouts whose completion is still queued in `SyncOutbox` show from their finalization snapshot, so a workout finished offline doesn't look lost.
+- **Your lifts** (`LiftIndexView`): every lift logged, most recent first, searchable.
+- **Lift story** (`LiftStoryView`, built by the pure `LiftStory.build` from `LiftStoryData`): one lift across every program and day, as a month-grouped timeline. Also opened from an exercise name in workout detail and from the Progress lift screen. Each session shows its sets, targets hit, a record tag and **what it changed for next time and why** (the `progression_log` row it produced). Rules worth knowing before changing it:
+  - Each journal row carries `progression_log.session_id` (Dec 2026, `20261202_progression_log_session.sql`, written by `WorkoutFinalizer` via `saveTarget(sessionId:)`). Rows from before it are NULL and are matched by time: the latest session on their day **created** before them (creation, not workout date, so backdated workouts match). An inferred match never takes a session that has a stored row.
+  - Records follow the inline-PR rules exactly: heaviest weight ever, or more reps at a weight than ever before at that same weight (needs an earlier mark there, so a lighter BBB day isn't a record). Not e1RM, which ranks 155 × 13 above 155 × 15 across rep ranges.
+  - The first-to-latest estimated max headline only shows within one day; across days (a 5/3/1 top set vs its BBB 5×10) the ends aren't comparable.
+  - A performance deload reads "Suggested easing back" — it's offered, not applied.
+  - Training max rows sit beside the session they belong to (set in the logger: just before it; cycle verdicts: just after), and only under that day's filter.
+  - Gaps of 21+ days show as time away.
+- **`workout_sets.is_pr`** is set at finalization (`WorkoutService.markPRSets`) from each set's *final* in-workout PR badge — a later set can take the badge over, so it isn't known when the set is inserted. The badge rides in the crash snapshot (`SavedSetState.prKind`). Sets logged before Dec 2026 were never flagged and weren't backfilled.
 
 ### Profile (`repIQ/Views/Profile/ProfileView.swift`)
 
@@ -580,17 +615,25 @@ The following were stripped to focus the first release on core tracking. The cli
 
 ---
 
+## Tests
+
+`repIQTests` (Swift Testing, hosted in the app, folder-synced like the app target; shared scheme `repIQ.xcscheme` runs it). Covers the pure lift-story rules (`LiftStoryTests`) and cycle-restart planning and lift picks (`CycleRestartTests`, `CycleRestartChoiceTests`). Put pure logic where it can be tested this way rather than inside views. Run:
+
+```bash
+xcodebuild test -project repIQ.xcodeproj -scheme repIQ -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
 ## Useful commands
 
 ```bash
 # Run the app on simulator
 xcodebuild -project repIQ.xcodeproj -scheme repIQ \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -configuration Debug build
 
 # Verify widget builds standalone
 xcodebuild -project repIQ.xcodeproj -scheme repIQActivity \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -configuration Debug build
 
 # Inspect version & signing

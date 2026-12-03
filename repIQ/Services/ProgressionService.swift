@@ -710,12 +710,16 @@ struct ProgressionService: Sendable {
 
     // MARK: - Persistence
 
-    func saveTarget(_ target: ProgressionTarget, userId: UUID, workoutDayId: UUID? = nil) async throws {
+    /// `sessionId` is the session whose completion produced this row
+    /// (`progression_log.session_id`), so History can show each decision
+    /// beside the workout that caused it instead of inferring it.
+    func saveTarget(_ target: ProgressionTarget, userId: UUID, workoutDayId: UUID? = nil, sessionId: UUID? = nil) async throws {
         struct ProgressionLogEntry: Encodable {
             let id: UUID
             let user_id: String
             let exercise_id: String
             let workout_day_id: String?
+            let session_id: String?
             let training_mode: String
             let previous_weight: Double?
             let previous_reps: Int?
@@ -735,6 +739,7 @@ struct ProgressionService: Sendable {
             user_id: userId.uuidString,
             exercise_id: target.exerciseId.uuidString,
             workout_day_id: workoutDayId?.uuidString,
+            session_id: sessionId?.uuidString,
             training_mode: target.trainingMode.rawValue,
             previous_weight: target.previousWeight,
             previous_reps: target.previousReps,
@@ -751,6 +756,44 @@ struct ProgressionService: Sendable {
 
         try await supabase.from("progression_log")
             .insert(entry)
+            .execute()
+    }
+
+    /// A queued journal row (`SyncOutbox`). Insert-or-ignore on its client id,
+    /// so a replay can't write it twice; dated when the decision was made.
+    func insertRow(_ draft: ProgressionRowDraft) async throws {
+        struct Row: Encodable {
+            let id: UUID
+            let user_id: String
+            let exercise_id: String
+            let workout_day_id: String
+            let training_mode: String
+            let target_weight: Double
+            let target_reps_low: Int
+            let target_reps_high: Int
+            let target_rpe: Double
+            let decision: String
+            let reasoning: String
+            let mesocycle_week: Int?
+            let created_at: String
+        }
+        let target = draft.target
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        try await supabase.from("progression_log")
+            .upsert(
+                Row(
+                    id: draft.id, user_id: draft.userId.uuidString, exercise_id: draft.exerciseId.uuidString,
+                    workout_day_id: draft.workoutDayId.uuidString, training_mode: target.trainingMode.rawValue,
+                    target_weight: target.targetWeight, target_reps_low: target.targetRepsLow,
+                    target_reps_high: target.targetRepsHigh, target_rpe: target.targetRPE,
+                    decision: target.decision.rawValue, reasoning: target.reasoning,
+                    mesocycle_week: target.programWeek, created_at: formatter.string(from: draft.createdAt)
+                ),
+                onConflict: "id",
+                returning: .minimal,
+                ignoreDuplicates: true
+            )
             .execute()
     }
 

@@ -32,6 +32,8 @@ final class SyncOutbox {
         case completeSession(sessionId: UUID, durationSeconds: Int, completedAt: Date)
         case abandonSession(sessionId: UUID)
         case insertTrainingMax(TrainingMaxDraft)
+        /// A journal row written outside a workout (a cycle restart).
+        case insertProgressionRow(ProgressionRowDraft)
         case finalize(PendingFinalization)
 
         var sessionId: UUID? {
@@ -40,7 +42,7 @@ final class SyncOutbox {
             case .saveSet(let draft): return draft.sessionId
             case .completeSession(let id, _, _), .abandonSession(let id): return id
             case .finalize(let pending): return pending.sessionId
-            case .deleteSet, .insertTrainingMax: return nil
+            case .deleteSet, .insertTrainingMax, .insertProgressionRow: return nil
             }
         }
     }
@@ -57,6 +59,13 @@ final class SyncOutbox {
         entries.filter { if case .saveSet = $0.operation { return true } else { return false } }.count
     }
     var hasPendingWork: Bool { !entries.isEmpty }
+
+    /// A cycle restart still on the phone. A workout start waits briefly for
+    /// it: reading the server first would prescribe the old wave and cache it
+    /// over the restarted copy.
+    var hasPendingProgramChange: Bool {
+        entries.contains { if case .insertProgressionRow = $0.operation { return true } else { return false } }
+    }
 
     func hasPendingWork(for sessionId: UUID) -> Bool {
         entries.contains { $0.operation.sessionId == sessionId }
@@ -193,6 +202,9 @@ final class SyncOutbox {
             try await workoutService.abandonSession(sessionId: sessionId)
         case .insertTrainingMax(let draft):
             try await trainingMaxService.insert(draft)
+        case .insertProgressionRow(let draft):
+            try await ProgressionService().insertRow(draft)
+            NotificationCenter.default.post(name: .workoutDataChanged, object: nil)
         case .finalize(var pending):
             // Progress is written back after each lift, so a finalization cut
             // off halfway resumes where it stopped instead of logging a

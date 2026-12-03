@@ -11,6 +11,10 @@ struct StartWorkoutSheet: View {
     @State private var templates: [Template] = []
     @State private var lastSession: WorkoutSession?
     @State private var isLoading = true
+    /// Each 5/3/1 day's next week, per template — so the lifter sees what
+    /// a day will ask before starting it.
+    @State private var weeks: [UUID: [UUID: Int]] = [:]
+    @State private var restartTemplate: Template?
 
     var body: some View {
         NavigationStack {
@@ -22,10 +26,23 @@ struct StartWorkoutSheet: View {
 
                     ForEach(templates) { template in
                         VStack(alignment: .leading, spacing: RQSpacing.sm) {
-                            Text(template.name)
-                                .font(RQTypography.footnote)
-                                .foregroundColor(RQColors.textSecondary)
-                                .padding(.leading, RQSpacing.xs)
+                            HStack {
+                                Text(template.name)
+                                    .font(RQTypography.footnote)
+                                    .foregroundColor(RQColors.textSecondary)
+                                Spacer()
+                                if weeks[template.id]?.isEmpty == false {
+                                    Button {
+                                        restartTemplate = template
+                                    } label: {
+                                        Label("Restart cycle", systemImage: "arrow.counterclockwise")
+                                            .font(RQTypography.footnote)
+                                            .foregroundColor(RQColors.accentInk)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, RQSpacing.xs)
                             VStack(spacing: 0) {
                                 ForEach(Array((template.workoutDays ?? []).enumerated()), id: \.element.id) { index, day in
                                     if index > 0 {
@@ -34,7 +51,7 @@ struct StartWorkoutSheet: View {
                                     Button {
                                         start(template, day, Date())
                                     } label: {
-                                        dayRow(day)
+                                        dayRow(day, week: weeks[template.id]?[day.id])
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -81,6 +98,9 @@ struct StartWorkoutSheet: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(RQColors.surfacePrimary)
         .task { await load() }
+        .sheet(item: $restartTemplate, onDismiss: { Task { await loadWeeks() } }) { template in
+            CycleRestartSheet(template: template)
+        }
     }
 
     // MARK: - Pieces
@@ -96,6 +116,11 @@ struct StartWorkoutSheet: View {
                     Text(day.name)
                         .font(RQTypography.title2)
                         .foregroundColor(RQColors.textPrimary)
+                    if let week = weeks[template.id]?[day.id] {
+                        Text(CycleRestart.weekLabel(week))
+                            .font(RQTypography.caption)
+                            .foregroundColor(RQColors.accentInk)
+                    }
                     Text(daySummary(day))
                         .font(RQTypography.footnote)
                         .foregroundColor(RQColors.textSecondary)
@@ -108,12 +133,20 @@ struct StartWorkoutSheet: View {
         .rqGlass(radius: 22, highlighted: true)
     }
 
-    private func dayRow(_ day: WorkoutDay) -> some View {
+    private func dayRow(_ day: WorkoutDay, week: Int?) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(day.name)
-                    .font(RQTypography.callout)
-                    .foregroundColor(RQColors.textPrimary)
+                HStack(spacing: RQSpacing.xs) {
+                    Text(day.name)
+                        .font(RQTypography.callout)
+                        .foregroundColor(RQColors.textPrimary)
+                    if let week {
+                        RQTag(
+                            text: CycleRestart.weekLabel(week),
+                            tint: WaveProgression.wave(at: week).isDeload ? RQColors.stateHolding : RQColors.accentLight
+                        )
+                    }
+                }
                 Text(daySummary(day))
                     .font(RQTypography.caption)
                     .foregroundColor(RQColors.textSecondary)
@@ -180,5 +213,14 @@ struct StartWorkoutSheet: View {
             OfflineCache.saveTemplates(fresh, userId: userId)
         }
         lastSession = try? await WorkoutService().fetchRecentSessions(userId: userId, limit: 1).first
+        await loadWeeks()
+    }
+
+    private func loadWeeks() async {
+        guard let userId = supabase.auth.currentUser?.id else { return }
+        let service = CycleRestartService()
+        for template in templates {
+            weeks[template.id] = await service.weeks(userId: userId, template: template)
+        }
     }
 }

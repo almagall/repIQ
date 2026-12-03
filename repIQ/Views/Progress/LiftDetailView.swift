@@ -32,6 +32,13 @@ struct LiftDetailView: View {
                 chartSection
                 if !lift.sessions.isEmpty { recentSection }
                 recordsSection
+                NavigationLink {
+                    LiftStoryView(exerciseId: lift.exerciseId, exerciseName: lift.exerciseName)
+                } label: {
+                    Text("See this lift's full story")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.rqOutline)
             }
             .padding(.horizontal, RQSpacing.screenHorizontal)
             .padding(.top, RQSpacing.sm)

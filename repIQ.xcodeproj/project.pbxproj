@@ -28,6 +28,13 @@
 			remoteGlobalIDString = 251CA646CCFECD7E029C0377;
 			remoteInfo = repIQActivity;
 		};
+		7E5700000000000000000006 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 05F2081D2F56CC0D00E0AE4C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 05F208242F56CC0D00E0AE4C;
+			remoteInfo = repIQ;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -57,12 +64,18 @@
 		B9CFDB2158141F72BAD626D9 /* repIQActivity.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = repIQActivity.entitlements; sourceTree = "<group>"; };
 		E46F72B954B19179BC1D9A35 /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkoutActivityAttributes.swift; path = ../repIQ/Models/WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		F26AF96E268BE030890FF9D2 /* repIQActivityBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = repIQActivityBundle.swift; sourceTree = "<group>"; };
+		7E5700000000000000000001 /* repIQTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = repIQTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		05F208272F56CC0D00E0AE4C /* repIQ */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = repIQ;
+			sourceTree = "<group>";
+		};
+		7E5700000000000000000002 /* repIQTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = repIQTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -85,6 +98,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E5700000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -100,6 +120,7 @@
 			isa = PBXGroup;
 			children = (
 				05F208272F56CC0D00E0AE4C /* repIQ */,
+				7E5700000000000000000002 /* repIQTests */,
 				05F208262F56CC0D00E0AE4C /* Products */,
 				04473250CD4C8CA46BFEC21F /* Frameworks */,
 				4A47B28E97936E5D18523BF4 /* repIQActivity */,
@@ -111,6 +132,7 @@
 			children = (
 				05F208252F56CC0D00E0AE4C /* repIQ.app */,
 				A14F1DF956B7F86B4C780FF6 /* repIQActivity.appex */,
+				7E5700000000000000000001 /* repIQTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -185,6 +207,27 @@
 			productReference = A14F1DF956B7F86B4C780FF6 /* repIQActivity.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7E5700000000000000000008 /* repIQTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7E5700000000000000000009 /* Build configuration list for PBXNativeTarget "repIQTests" */;
+			buildPhases = (
+				7E5700000000000000000003 /* Sources */,
+				7E5700000000000000000004 /* Frameworks */,
+				7E5700000000000000000005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7E5700000000000000000007 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7E5700000000000000000002 /* repIQTests */,
+			);
+			name = repIQTests;
+			productName = repIQTests;
+			productReference = 7E5700000000000000000001 /* repIQTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -197,6 +240,10 @@
 				TargetAttributes = {
 					05F208242F56CC0D00E0AE4C = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					7E5700000000000000000008 = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 05F208242F56CC0D00E0AE4C;
 					};
 				};
 			};
@@ -220,6 +267,7 @@
 			targets = (
 				05F208242F56CC0D00E0AE4C /* repIQ */,
 				251CA646CCFECD7E029C0377 /* repIQActivity */,
+				7E5700000000000000000008 /* repIQTests */,
 			);
 		};
 /* End PBXProject section */
@@ -233,6 +281,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		6338D165F1FAF5D8EA564259 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7E5700000000000000000005 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -263,6 +318,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7E5700000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -271,6 +333,11 @@
 			name = repIQActivity;
 			target = 251CA646CCFECD7E029C0377 /* repIQActivity */;
 			targetProxy = 7FF4D894A8282D6B3334A5EF /* PBXContainerItemProxy */;
+		};
+		7E5700000000000000000007 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 05F208242F56CC0D00E0AE4C /* repIQ */;
+			targetProxy = 7E5700000000000000000006 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -507,6 +574,48 @@
 			};
 			name = Release;
 		};
+		7E570000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 16;
+				DEVELOPMENT_TEAM = A6A68RW9W3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.repiq.repIQTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/repIQ.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/repIQ";
+			};
+			name = Debug;
+		};
+		7E570000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 16;
+				DEVELOPMENT_TEAM = A6A68RW9W3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = com.repiq.repIQTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/repIQ.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/repIQ";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -533,6 +642,15 @@
 			buildConfigurations = (
 				A6817E28D8CE9FF033DDD797 /* Release */,
 				2ACEA93C0EF35D242AADC286 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7E5700000000000000000009 /* Build configuration list for PBXNativeTarget "repIQTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7E570000000000000000000A /* Debug */,
+				7E570000000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -123,6 +123,15 @@ struct WaveContext: Codable, Sendable {
     /// 90% of the TM. Never saved as a TM; the cycle carries on from the real
     /// one. Optional so contexts saved before it existed still decode.
     var sessionLoadFactor: Double?
+    /// The lift's cycle was just restarted program-wide (`CycleRestart`) and
+    /// hasn't been trained since. The time-off prompt leaves it alone: it's
+    /// already at the 5s week, and its TM was already cut if that was chosen.
+    var restartedCycle: Bool?
+    /// Set when the cycle was restarted mid-workout after this lift's sets
+    /// were logged: the TM the restart chose. Today's sets stand; the
+    /// finalization writes "5s week next" from this TM instead of advancing
+    /// the wave or running a cycle-end verdict.
+    var restartTrainingMax: Double?
 
     var wave: WaveProgression.Wave { WaveProgression.wave(at: waveIndex) }
     /// What today's sets are taken from.

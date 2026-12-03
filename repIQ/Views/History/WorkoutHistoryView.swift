@@ -21,7 +21,7 @@ struct WorkoutHistoryView: View {
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: RQColors.accent))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if sessions.isEmpty {
+            } else if sessions.isEmpty && pendingWorkouts.isEmpty {
                 ScrollView {
                     EmptyStateView(
                         icon: "clock.arrow.circlepath",
@@ -33,6 +33,12 @@ struct WorkoutHistoryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: RQSpacing.lg) {
                         monthStrip
+
+                        liftsLink
+
+                        if !pendingWorkouts.isEmpty {
+                            pendingSection
+                        }
 
                         ForEach(weekGroups, id: \.title) { group in
                             VStack(alignment: .leading, spacing: RQSpacing.sm) {
@@ -106,7 +112,7 @@ struct WorkoutHistoryView: View {
         isExportingCSV = true
         exportError = nil
         do {
-            guard let userId = try? await supabase.auth.session.user.id else { return }
+            guard let userId = supabase.auth.currentUser?.id else { return }
             csvData = try await exportService.generateCSV(userId: userId)
             showCSVShare = true
         } catch {
@@ -124,8 +130,14 @@ struct WorkoutHistoryView: View {
     private func loadSessions() async {
         isLoading = true
         do {
-            guard let userId = try? await supabase.auth.session.user.id else { return }
+            // The stored session: `auth.session` refreshes over the network and
+            // throws offline, which left History blank in a gym with no signal.
+            guard let userId = supabase.auth.currentUser?.id else {
+                isLoading = false
+                return
+            }
             sessions = try await workoutService.fetchAllSessions(userId: userId)
+                .sorted { $0.startedAt > $1.startedAt }
             let ids = Array(Set(sessions.compactMap(\.workoutDayId)))
             dayNames = (try? await workoutService.fetchWorkoutDayNames(ids: ids)) ?? [:]
         } catch {
@@ -137,7 +149,8 @@ struct WorkoutHistoryView: View {
     // MARK: - Month strip
 
     private var trainedDays: Set<Date> {
-        Set(sessions.compactMap { $0.completedAt.map { Calendar.current.startOfDay(for: $0) } })
+        Set(sessions.map { Calendar.current.startOfDay(for: $0.startedAt) }
+            + pendingWorkouts.map { Calendar.current.startOfDay(for: $0.date) })
     }
 
     /// This month at a glance: one cell per day, lit where you trained.
@@ -146,10 +159,13 @@ struct WorkoutHistoryView: View {
         let today = Date()
         let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
         let dayCount = calendar.range(of: .day, in: .month, for: today)?.count ?? 30
-        // Monday-first offset for the first day.
-        let leading = (calendar.component(.weekday, from: monthStart) + 5) % 7
+        // Columns follow the locale's first weekday, like Home's week strip.
+        let leading = (calendar.component(.weekday, from: monthStart) - calendar.firstWeekday + 7) % 7
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let headers = (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
         let trained = trainedDays
-        let monthSessions = sessions.filter { ($0.completedAt ?? $0.startedAt) >= monthStart }.count
+        let monthSessions = sessions.filter { $0.startedAt >= monthStart }.count
+            + pendingWorkouts.filter { $0.date >= monthStart }.count
 
         return VStack(alignment: .leading, spacing: RQSpacing.sm) {
             HStack {
@@ -164,8 +180,8 @@ struct WorkoutHistoryView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
                 // Three ForEach blocks share one grid, so each gets its own id
                 // space; plain Int ids collide and SwiftUI merges the cells.
-                ForEach(["M", "T", "W", "T", "F", "S", "S"].indices.map { "h\($0)" }, id: \.self) { key in
-                    Text(["M", "T", "W", "T", "F", "S", "S"][Int(key.dropFirst())!])
+                ForEach(headers.indices.map { "h\($0)" }, id: \.self) { key in
+                    Text(headers[Int(key.dropFirst())!])
                         .font(RQTypography.caption)
                         .foregroundColor(RQColors.textTertiary)
                 }
@@ -189,6 +205,98 @@ struct WorkoutHistoryView: View {
         .rqGlass(radius: 20)
     }
 
+    // MARK: - Lifts
+
+    private var liftsLink: some View {
+        NavigationLink {
+            LiftIndexView()
+        } label: {
+            HStack(spacing: RQSpacing.md) {
+                RQIconBadge(systemName: "book.pages")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your lifts")
+                        .font(RQTypography.callout)
+                        .foregroundColor(RQColors.textPrimary)
+                    Text("Every lift, and how it got where it is")
+                        .font(RQTypography.caption)
+                        .foregroundColor(RQColors.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(RQColors.textTertiary)
+            }
+            .padding(RQSpacing.md)
+            .rqGlass(radius: 20)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Waiting to sync
+
+    /// A workout finished without signal: its completion is still queued in
+    /// `SyncOutbox`, so the server doesn't list it yet. Shown from the
+    /// finalization's snapshot so it doesn't look lost.
+    private struct PendingWorkout: Identifiable {
+        let id: UUID
+        let name: String
+        let date: Date
+        let durationSeconds: Int
+    }
+
+    private var pendingWorkouts: [PendingWorkout] {
+        let entries = SyncOutbox.shared.entries
+        var snapshots: [UUID: SavedWorkoutState] = [:]
+        for entry in entries {
+            if case .finalize(let pending) = entry.operation { snapshots[pending.sessionId] = pending.workout }
+        }
+        let known = Set(sessions.map(\.id))
+        return entries.compactMap { entry in
+            guard case .completeSession(let id, let duration, let completedAt) = entry.operation,
+                  !known.contains(id) else { return nil }
+            let snapshot = snapshots[id]
+            return PendingWorkout(
+                id: id,
+                name: snapshot?.dayName ?? "Workout",
+                date: snapshot?.workoutDate ?? snapshot?.startTime ?? completedAt,
+                durationSeconds: duration
+            )
+        }
+        .sorted { $0.date > $1.date }
+    }
+
+    private var pendingSection: some View {
+        VStack(alignment: .leading, spacing: RQSpacing.sm) {
+            Text("Waiting to sync")
+                .font(RQTypography.footnote)
+                .foregroundColor(RQColors.textSecondary)
+                .padding(.leading, RQSpacing.xs)
+            VStack(spacing: 0) {
+                ForEach(Array(pendingWorkouts.enumerated()), id: \.element.id) { index, workout in
+                    if index > 0 {
+                        Rectangle().fill(RQColors.glassDivider).frame(height: 1)
+                    }
+                    HStack(spacing: RQSpacing.md) {
+                        RQIconBadge(systemName: "icloud.and.arrow.up", tint: RQColors.textSecondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(workout.name)
+                                .font(RQTypography.callout)
+                                .foregroundColor(RQColors.textPrimary)
+                            Text(workout.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                                 + " · \(max(1, workout.durationSeconds / 60)) min · saved on your phone")
+                                .font(RQTypography.caption)
+                                .foregroundColor(RQColors.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, RQSpacing.md)
+                }
+            }
+            .padding(.horizontal, RQSpacing.md)
+            .rqGlass(radius: 20)
+        }
+    }
+
     // MARK: - Week groups
 
     private struct WeekGroup {
@@ -204,7 +312,7 @@ struct WorkoutHistoryView: View {
         let lastWeekStart = calendar.date(byAdding: .day, value: -7, to: thisWeek.start) ?? thisWeek.start
         var this: [WorkoutSession] = [], last: [WorkoutSession] = [], earlier: [WorkoutSession] = []
         for session in sessions {
-            let date = session.completedAt ?? session.startedAt
+            let date = session.startedAt
             if date >= thisWeek.start { this.append(session) }
             else if date >= lastWeekStart { last.append(session) }
             else { earlier.append(session) }
@@ -215,7 +323,7 @@ struct WorkoutHistoryView: View {
     }
 
     private func sessionRow(_ session: WorkoutSession, highlight: Bool) -> some View {
-        let date = session.completedAt ?? session.startedAt
+        let date = session.startedAt
         let name = session.workoutDayId.flatMap { dayNames[$0] } ?? "Workout"
         var detail = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         if let duration = session.durationSeconds { detail += " · \(max(1, duration / 60)) min" }
