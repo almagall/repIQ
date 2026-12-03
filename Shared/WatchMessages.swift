@@ -57,6 +57,11 @@ struct WatchWorkoutState: Codable, Equatable, Sendable {
     /// A 5/3/1 lift whose training max hasn't been set: nothing on it can be
     /// logged until it is, and that's done on the phone.
     var needsTrainingMax: Bool = false
+    /// The working set just logged can be taken back from the wrist.
+    var canUndo: Bool = false
+    /// How the set just logged went against its target, in a few words:
+    /// "185 × 8 · hit target", "+2 reps", "2 reps short".
+    var lastResult: String?
 
     enum Finish: String, Codable, Sendable {
         /// Finished on the phone: save it to Health.
@@ -111,6 +116,8 @@ enum WatchCommand: String, Codable, Sendable {
     case rate
     /// Adds 30 seconds to the running rest.
     case addRest
+    /// Takes back the working set just logged; it becomes the live set again.
+    case undoLast
 }
 
 /// Keys of the WatchConnectivity dictionaries.

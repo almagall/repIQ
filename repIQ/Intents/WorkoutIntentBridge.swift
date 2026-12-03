@@ -45,6 +45,7 @@ final class WorkoutIntentBridge {
     var finishHandler: (() async throws -> Void)?
     var rateHandler: ((Double) async throws -> Void)?
     var addRestHandler: ((Int) async throws -> Void)?
+    var undoHandler: (() async throws -> Void)?
 
     func logSet() async throws {
         guard let handler = logSetHandler else {
@@ -92,6 +93,11 @@ final class WorkoutIntentBridge {
     func addRest(seconds: Int) async throws {
         guard let handler = addRestHandler else { throw WorkoutIntentError.noActiveWorkout }
         try await handler(seconds)
+    }
+
+    func undoLast() async throws {
+        guard let handler = undoHandler else { throw WorkoutIntentError.noActiveWorkout }
+        try await handler()
     }
 
     func skipRest() async throws {

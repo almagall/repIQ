@@ -73,6 +73,7 @@ final class WatchSyncService: NSObject {
             guard let rpe else { return }
             try await bridge.rate(rpe: rpe)
         case .addRest: try await bridge.addRest(seconds: 30)
+        case .undoLast: try await bridge.undoLast()
         case .logSet:
             // Values the crown dialed in that hadn't been sent yet go first,
             // so the set is logged as the Watch showed it.

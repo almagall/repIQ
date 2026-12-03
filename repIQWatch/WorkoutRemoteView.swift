@@ -1,12 +1,16 @@
 import SwiftUI
 import WatchKit
 
-/// One screen that follows the workout on the iPhone: the upcoming set with
-/// weight and reps (Digital Crown or − / +) and a Log button, the rest
-/// countdown with the effort rating, the way to the next exercise or the
-/// finish, and a summary once it's done.
+/// Follows the workout on the iPhone. Two pages, the way Apple's own workout
+/// apps lay them out: session controls on the left, the workout itself on
+/// the right (shown first). The workout page gives a set the whole screen —
+/// two large values and a large Log button that double tap also presses —
+/// and editing a value opens a screen of its own.
 struct WorkoutRemoteView: View {
     var phone: PhoneLink
+
+    private enum Page: Hashable { case controls, workout }
+    @State private var page: Page = .workout
 
     private var state: WatchWorkoutState { phone.state }
 
@@ -14,10 +18,14 @@ struct WorkoutRemoteView: View {
         Group {
             if !state.isActive {
                 idle
-            } else if let restEnd = state.restEndDate, restEnd > .now {
-                RestView(state: state, restEnd: restEnd, phone: phone)
             } else {
-                SetScreen(state: state, phone: phone)
+                TabView(selection: $page) {
+                    ControlsPage(state: state, phone: phone) { page = .workout }
+                        .tag(Page.controls)
+                    workout
+                        .tag(Page.workout)
+                }
+                .tabViewStyle(.page)
             }
         }
         .containerBackground(WatchPalette.background.gradient, for: .navigation)
@@ -30,6 +38,17 @@ struct WorkoutRemoteView: View {
             if let pr = phone.unseenPR { phone.markSeen(pr) }
         })) { pr in
             PRCard(pr: pr) { phone.markSeen(pr) }
+        }
+        // A new workout opens on the set, not on the controls.
+        .onChange(of: state.sessionId) { page = .workout }
+    }
+
+    @ViewBuilder
+    private var workout: some View {
+        if let restEnd = state.restEndDate, restEnd > .now {
+            RestView(state: state, restEnd: restEnd, phone: phone)
+        } else {
+            SetScreen(state: state, phone: phone)
         }
     }
 
@@ -84,19 +103,98 @@ struct WorkoutRemoteView: View {
     }
 }
 
-// MARK: - Upcoming set
+// MARK: - Controls
 
-/// The set screen: header, the editor for a working set (or what to do when
-/// there's none), then — below the fold — moving on and finishing.
+/// The left page: everything that isn't logging the set in front of you —
+/// undo, moving on, finishing. Kept off the set screen so its space goes to
+/// the values and the Log button.
+private struct ControlsPage: View {
+    let state: WatchWorkoutState
+    var phone: PhoneLink
+    let backToWorkout: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                if state.canUndo, let last = state.lastResult {
+                    control("Undo \(last.components(separatedBy: " · ").first ?? last)",
+                            symbol: "arrow.uturn.backward") {
+                        phone.send(.undoLast)
+                        backToWorkout()
+                    }
+                }
+                if state.canGoNext, let next = state.nextExerciseName {
+                    control(state.setKind == .other ? "Next: \(next)" : "Skip to \(next)",
+                            symbol: "forward.end") {
+                        phone.send(.nextExercise)
+                        backToWorkout()
+                    }
+                }
+                FinishButton(state: state, phone: phone, prominent: false)
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func control(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.body)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+        .disabled(phone.isSending)
+    }
+}
+
+/// Finish, with a confirmation — on the controls page, after an exercise's
+/// last set, and after the last rest.
+private struct FinishButton: View {
+    let state: WatchWorkoutState
+    var phone: PhoneLink
+    var prominent: Bool
+
+    @State private var confirm = false
+
+    var body: some View {
+        Button { confirm = true } label: {
+            Label("Finish workout", systemImage: "flag.checkered")
+                .font(prominent ? .headline : .body)
+                .frame(maxWidth: .infinity, minHeight: prominent ? 48 : 44,
+                       alignment: prominent ? .center : .leading)
+        }
+        .tint(prominent ? WatchPalette.accent : nil)
+        .buttonStyle(prominent ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
+        .disabled(phone.isSending)
+        .confirmationDialog("Finish workout?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Finish") { phone.send(.finishWorkout) }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text(state.setsLogged == 1 ? "1 set logged." : "\(state.setsLogged) sets logged.")
+        }
+    }
+}
+
+/// Lets one button switch between two button styles.
+private struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
+// MARK: - Set
+
+/// The workout page when not resting: the set to do, or what to do when
+/// there's none.
 private struct SetScreen: View {
     let state: WatchWorkoutState
     var phone: PhoneLink
 
-    @State private var confirmFinish = false
-
     var body: some View {
         ScrollView {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Text(state.exerciseName)
                     .font(.headline)
                     .lineLimit(1)
@@ -114,9 +212,21 @@ private struct SetScreen: View {
                 case .other:
                     subtitle("All sets logged")
                     if state.canGoNext, let next = state.nextExerciseName {
-                        primary("Next: \(next)") { phone.send(.nextExercise) }
+                        Button { phone.send(.nextExercise) } label: {
+                            Text("Next: \(next)")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .tint(WatchPalette.accent)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(phone.isSending)
+                        .handGestureShortcut(.primaryAction)
+                        .padding(.top, 8)
                     } else {
-                        primary("Finish workout") { confirmFinish = true }
+                        FinishButton(state: state, phone: phone, prominent: true)
+                            .padding(.top, 8)
                     }
                 }
 
@@ -134,27 +244,8 @@ private struct SetScreen: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 4)
                 }
-
-                // Leaving early: below the fold, so they're never hit by accident.
-                if state.setKind != .other {
-                    VStack(spacing: 6) {
-                        if state.canGoNext, let next = state.nextExerciseName {
-                            Button("Skip to \(next)") { phone.send(.nextExercise) }
-                        }
-                        Button("Finish workout") { confirmFinish = true }
-                    }
-                    .buttonStyle(.bordered)
-                    .font(.footnote)
-                    .padding(.top, 14)
-                }
             }
             .padding(.horizontal, 4)
-        }
-        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
-            Button("Finish") { phone.send(.finishWorkout) }
-            Button("Keep going", role: .cancel) {}
-        } message: {
-            Text(state.setsLogged == 1 ? "1 set logged." : "\(state.setsLogged) sets logged.")
         }
     }
 
@@ -171,41 +262,28 @@ private struct SetScreen: View {
             .multilineTextAlignment(.center)
             .padding(.top, 6)
     }
-
-    private func primary(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
-        }
-        .tint(WatchPalette.accent)
-        .buttonStyle(.borderedProminent)
-        .disabled(phone.isSending)
-        .padding(.top, 8)
-    }
 }
 
-/// The upcoming working set: weight and reps, each turned with the Digital
-/// Crown (tap a number to give it the crown; weight has it to start) or
-/// stepped with − / +, and the Log button.
+/// The upcoming working set: weight and reps as two large tiles and a large
+/// Log button (double tap presses it). Most sets need no change — they're
+/// prefilled from the prescription — so the screen is built for logging,
+/// and changing a value opens a screen of its own (`ValueEditor`): tap a
+/// tile. The Digital Crown still turns the weight (reps on a bodyweight
+/// lift) right here, for the common one-step change.
 ///
-/// Changes show at once and go to the phone as one exact value once the
-/// crown rests (`.setValues`), not as a stream of steps. Log always sends
-/// the values on screen, so the set is logged exactly as shown — even if
-/// the phone's copy changed a moment ago.
+/// Changes show at once and go to the phone as one exact value. Log always
+/// sends the values on screen, so the set is logged exactly as shown.
 private struct SetEditor: View {
     let state: WatchWorkoutState
     var phone: PhoneLink
 
-    @FocusState private var focus: CrownField?
-    @State private var crownWeight: Double = 0
-    @State private var crownReps: Double = 0
+    @FocusState private var crownOnTile: Bool
+    @State private var crownValue: Double = 0
     /// Dialed in here, not yet confirmed by the phone.
     @State private var draftWeight: Double?
     @State private var draftReps: Int?
     @State private var commitTask: Task<Void, Never>?
+    @State private var editing: ValueEditor.Field?
 
     private var isBodyweight: Bool { state.weight == nil }
     private var shownWeight: Double? { isBodyweight ? nil : (draftWeight ?? state.weight) }
@@ -213,137 +291,162 @@ private struct SetEditor: View {
     private var step: Double { state.weightStep > 0 ? state.weightStep : 5 }
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 5) {
             header
-            if !isBodyweight {
-                row(.weight, value: weightText(shownWeight), unit: state.weightUnit)
+            HStack(spacing: 6) {
+                if !isBodyweight {
+                    tile(weightText(shownWeight), unit: state.weightUnit, crown: true) { editing = .weight }
+                }
+                tile("\(shownReps)\(plusMark)", unit: "reps", crown: isBodyweight) { editing = .reps }
             }
-            row(.reps, value: "\(shownReps)", unit: "reps")
             Button(action: log) {
                 Text(logLabel)
                     .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, -2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 46)
             }
             .tint(WatchPalette.accent)
             .buttonStyle(.borderedProminent)
             .disabled(phone.isSending || !canLog)
+            // Pinch twice to log: no tap, so wet or gloved fingers work.
+            .handGestureShortcut(.primaryAction)
         }
         .onAppear {
             sync(to: state)
-            giveCrownDefaultFocus()
+            giveCrownFocus()
         }
         .onChange(of: state) { old, new in reconcile(old: old, new: new) }
-        .onChange(of: crownWeight) { _, value in
-            guard !isBodyweight, value != shownWeight else { return }
-            draftWeight = value
+        .onChange(of: crownValue) { _, value in
+            if isBodyweight {
+                let reps = Int(value)
+                guard reps != shownReps else { return }
+                draftReps = reps
+            } else {
+                guard value != shownWeight else { return }
+                draftWeight = value
+            }
             scheduleCommit()
         }
-        .onChange(of: crownReps) { _, value in
-            let reps = Int(value)
-            guard reps != shownReps else { return }
-            draftReps = reps
-            scheduleCommit()
+        .sheet(item: $editing) { field in
+            ValueEditor(
+                field: field,
+                initial: field == .weight ? (shownWeight ?? 0) : Double(shownReps),
+                step: field == .weight ? step : 1,
+                unit: field == .weight ? state.weightUnit : "reps",
+                suggestion: field == .weight ? state.lastUsedWeight : nil
+            ) { value in
+                editing = nil
+                apply(field, value)
+            }
         }
     }
 
-    /// "Set 2 of 4 · target 185 × 8", "Set 3 of 3 · 5+ reps" on a 5/3/1 "+"
-    /// set, or — on a lift with nothing prescribed — a tap to start from the
-    /// last weight used.
+    /// "Set 2 of 4 · target 185 × 8", "Set 3 of 3 · 5+ · max reps" on a 5/3/1
+    /// "+" set, then last time's numbers when there are any.
     @ViewBuilder
     private var header: some View {
-        if let last = state.lastUsedWeight, !isBodyweight, (shownWeight ?? 0) <= 0 {
-            Button {
-                focus = .weight
-                crownWeight = last
-            } label: {
-                Text("\(state.setProgress) · use \(weightText(last)) \(state.weightUnit)")
-                    .font(.caption2)
-                    .foregroundStyle(WatchPalette.accent)
-            }
-            .buttonStyle(.plain)
-        } else if state.isAMRAP {
-            Text("\(state.setProgress) · \(state.goalReps)+ · max reps")
-                .font(.caption2)
-                .foregroundStyle(WatchPalette.accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        } else {
+        VStack(spacing: 0) {
             Text(headerDetail)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(state.isAMRAP ? WatchPalette.accent : .secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
+            if let last = lastTime {
+                Text(last)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
         }
     }
 
     private var headerDetail: String {
+        if state.isAMRAP { return "\(state.setProgress) · \(state.goalReps)+ · max reps" }
         guard state.goalReps > 0 else { return state.setProgress }
         let goal = state.goalWeight.map { "\(weightText($0)) × \(state.goalReps)" } ?? "\(state.goalReps) reps"
         return "\(state.setProgress) · target \(goal)"
     }
 
-    private func row(_ field: CrownField, value: String, unit: String) -> some View {
-        HStack {
-            stepButton("minus") { nudge(field, by: -1) }
-            VStack(spacing: -3) {
-                Text(value)
-                    .font(.system(size: 23, weight: focus == field ? .regular : .light))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(focus == field ? WatchPalette.accent : .primary)
-                Text(unit)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+    private var lastTime: String? {
+        guard let reps = state.lastReps else { return nil }
+        let set = state.lastWeight.map { "\(weightText($0)) × \(reps)" } ?? "\(reps) reps"
+        return "Last time \(set)"
+    }
+
+    /// A value tile: large number, unit under it, the whole tile a tap target.
+    /// The tile the crown turns is outlined in the accent colour.
+    private func tile(_ value: String, unit: String, crown: Bool, open: @escaping () -> Void) -> some View {
+        let isCrown = crown && crownOnTile
+        let content = VStack(spacing: -4) {
+            Text(value)
+                .font(.system(size: 30, weight: .regular))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+            Text(unit)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .strokeBorder(isCrown ? WatchPalette.accent : .clear, lineWidth: 1.5))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture(perform: open)
+
+        return Group {
+            if crown {
+                content
+                    .focusable()
+                    .focused($crownOnTile)
+                    .focusEffectDisabled()
+                    .digitalCrownRotation(
+                        $crownValue, from: 0, through: isBodyweight ? 100 : 2000, by: isBodyweight ? 1 : step,
+                        sensitivity: isBodyweight ? .low : .medium, isContinuous: false,
+                        isHapticFeedbackEnabled: true
+                    )
+            } else {
+                content
             }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .focusable()
-            .focused($focus, equals: field)
-            .focusEffectDisabled()
-            .modifier(CrownInput(field: field, weight: $crownWeight, reps: $crownReps, step: step))
-            stepButton("plus") { nudge(field, by: 1) }
         }
     }
 
-    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.footnote.weight(.semibold))
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(.white.opacity(0.14)))
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// − / + move the same value the crown does, and hand it the crown.
-    private func nudge(_ field: CrownField, by direction: Double) {
-        focus = field
-        switch field {
-        case .weight: crownWeight = max(0, crownWeight + direction * step)
-        case .reps: crownReps = max(1, crownReps + direction)
-        }
-        WKInterfaceDevice.current().play(.click)
+    /// "+" after the reps on a 5/3/1 "+" set until they're changed.
+    private var plusMark: String {
+        state.isAMRAP && draftReps == nil && shownReps == state.goalReps ? "+" : ""
     }
 
     private var canLog: Bool {
         shownReps > 0 && (isBodyweight || (shownWeight ?? 0) > 0)
     }
 
-    /// On a "+" set the button reads "× 5+" until the reps are changed — the
-    /// prescribed number is the minimum, not the answer.
     private var logLabel: String {
-        let plus = state.isAMRAP && draftReps == nil && shownReps == state.goalReps ? "+" : ""
-        if let weight = shownWeight { return "Log \(weightText(weight)) × \(shownReps)\(plus)" }
-        return "Log \(shownReps)\(plus) reps"
+        if let weight = shownWeight { return "Log \(weightText(weight)) × \(shownReps)\(plusMark)" }
+        return "Log \(shownReps)\(plusMark) reps"
     }
 
     private func log() {
+        guard canLog else { return }
         commitTask?.cancel()
         phone.send(.logSet, weight: isBodyweight ? nil : shownWeight, reps: shownReps)
     }
 
-    /// Sends the dialed-in values once the crown has rested a moment.
+    /// A value from the editor goes to the phone at once.
+    private func apply(_ field: ValueEditor.Field, _ value: Double) {
+        switch field {
+        case .weight: draftWeight = max(0, value)
+        case .reps: draftReps = max(0, Int(value))
+        }
+        sync(crownOnly: true)
+        commitTask?.cancel()
+        phone.send(.setValues, weight: draftWeight, reps: draftReps) { ok in
+            if !ok { drop() }
+        }
+        giveCrownFocus()
+    }
+
+    /// Sends the crown's value once it has rested a moment.
     private func scheduleCommit() {
         commitTask?.cancel()
         commitTask = Task {
@@ -360,7 +463,7 @@ private struct SetEditor: View {
         // Another set or exercise: anything dialed in belonged to the last one.
         if old.exerciseName != new.exerciseName || old.setProgress != new.setProgress {
             drop()
-            giveCrownDefaultFocus()
+            giveCrownFocus()
             return
         }
         if let draftWeight, draftWeight == new.weight { self.draftWeight = nil }
@@ -368,13 +471,12 @@ private struct SetEditor: View {
         if draftWeight == nil, draftReps == nil { sync(to: new) }
     }
 
-    /// Weight takes the crown (reps on a bodyweight lift). Set a beat after
-    /// the screen appears: set at once, it was lost when the app launched
-    /// straight into a workout.
-    private func giveCrownDefaultFocus() {
+    /// The crown's tile takes focus a beat after the screen appears: set at
+    /// once, it was lost when the app launched straight into a workout.
+    private func giveCrownFocus() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
-            focus = isBodyweight ? .reps : .weight
+            crownOnTile = true
         }
     }
 
@@ -386,47 +488,26 @@ private struct SetEditor: View {
     }
 
     private func sync(to state: WatchWorkoutState) {
-        if let weight = state.weight, crownWeight != weight { crownWeight = weight }
-        if crownReps != Double(state.reps) { crownReps = Double(state.reps) }
+        let value = isBodyweight ? Double(state.reps) : (state.weight ?? 0)
+        if crownValue != value { crownValue = value }
     }
-}
 
-/// Which number on the set screen the Digital Crown turns.
-private enum CrownField: Hashable { case weight, reps }
-
-/// The Digital Crown, on whichever number has focus.
-private struct CrownInput: ViewModifier {
-    let field: CrownField
-    @Binding var weight: Double
-    @Binding var reps: Double
-    let step: Double
-
-    func body(content: Content) -> some View {
-        switch field {
-        case .weight:
-            content.digitalCrownRotation(
-                $weight, from: 0, through: 2000, by: step,
-                sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
-            )
-        case .reps:
-            content.digitalCrownRotation(
-                $reps, from: 0, through: 100, by: 1,
-                sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true
-            )
-        }
+    /// Lines the crown up with a value set elsewhere, without it counting as
+    /// a crown turn.
+    private func sync(crownOnly: Bool) {
+        let value = isBodyweight ? Double(shownReps) : (shownWeight ?? 0)
+        if crownValue != value { crownValue = value }
     }
 }
 
 // MARK: - Rest
 
-/// Between sets: the countdown, what's next, how hard the last set was,
-/// +30 s and Skip.
+/// Between sets: the countdown, how the last set went, what's next, how hard
+/// it was, +30 s and Skip (double tap skips).
 private struct RestView: View {
     let state: WatchWorkoutState
     let restEnd: Date
     var phone: PhoneLink
-
-    @State private var confirmFinish = false
 
     var body: some View {
         ScrollView {
@@ -435,15 +516,18 @@ private struct RestView: View {
                     .font(.system(size: 40, weight: .light))
                     .monospacedDigit()
                     .foregroundStyle(WatchPalette.accent)
+                if let result = state.lastResult {
+                    Text(result)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(resultColor(result))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
                 Text(nextLine)
-                    .font(.footnote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                if let last = lastLine {
-                    Text(last)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
 
                 if state.awaitingRating {
                     Text("How hard was that set?")
@@ -453,9 +537,9 @@ private struct RestView: View {
                     HStack(spacing: 3) {
                         ForEach(6...10, id: \.self) { rpe in
                             Button("\(rpe)") { phone.send(.rate, rpe: Double(rpe)) }
-                                .font(.footnote.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 30)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
+                                .font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .background(RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.14)))
                                 .buttonStyle(.plain)
                         }
                     }
@@ -466,27 +550,22 @@ private struct RestView: View {
 
                 HStack(spacing: 6) {
                     Button("+30 s") { phone.send(.addRest) }
+                        .frame(minHeight: 44)
                     Button("Skip") { phone.send(.skipRest) }
+                        .frame(minHeight: 44)
+                        .handGestureShortcut(.primaryAction)
                 }
                 .buttonStyle(.bordered)
-                .font(.footnote)
                 .disabled(phone.isSending)
                 .padding(.top, 6)
 
                 // Resting after the very last set: nothing left but finishing.
                 if state.setKind != .working, !state.canGoNext {
-                    Button("Finish workout") { confirmFinish = true }
-                        .tint(WatchPalette.accent)
-                        .buttonStyle(.borderedProminent)
-                        .font(.footnote)
+                    FinishButton(state: state, phone: phone, prominent: true)
                         .padding(.top, 4)
                 }
             }
             .padding(.horizontal, 4)
-        }
-        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
-            Button("Finish") { phone.send(.finishWorkout) }
-            Button("Keep going", role: .cancel) {}
         }
         // The countdown runs on the Watch; when it ends, tap the wrist.
         .task(id: restEnd) {
@@ -496,6 +575,12 @@ private struct RestView: View {
             guard !Task.isCancelled else { return }
             WKInterfaceDevice.current().play(.notification)
         }
+    }
+
+    private func resultColor(_ result: String) -> Color {
+        if result.contains("short") || result.contains("lighter") { return .orange }
+        if result.contains("hit") || result.contains("+") { return .green }
+        return .primary
     }
 
     /// "Next: Set 2 of 5 · 185 × 10", or the next exercise once this one is done.
@@ -509,12 +594,6 @@ private struct RestView: View {
             line += " · \(set)\(state.isAMRAP ? "+" : "")"
         }
         return line
-    }
-
-    private var lastLine: String? {
-        guard state.setKind == .working, let reps = state.lastReps else { return nil }
-        let set = state.lastWeight.map { "\(weightText($0)) × \(reps)" } ?? "\(reps) reps"
-        return "Last time \(set)"
     }
 }
 
@@ -545,6 +624,7 @@ private struct PRCard: View {
             Button("Nice", action: dismiss)
                 .tint(WatchPalette.accent)
                 .buttonStyle(.borderedProminent)
+                .handGestureShortcut(.primaryAction)
         }
         .onAppear {
             WKInterfaceDevice.current().play(.success)
