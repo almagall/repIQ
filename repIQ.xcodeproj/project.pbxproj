@@ -713,7 +713,11 @@
 				DEVELOPMENT_TEAM = A6A68RW9W3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = repIQWatch/repIQWatch.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = repIQ;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "repIQ reads your heart rate and calories during a workout to show them on your wrist and save them with the workout.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "repIQ saves the workouts you finish to Apple Health, with your heart rate and calories.";
+				INFOPLIST_FILE = "repIQWatch-Info.plist";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.repiq.repIQ;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
@@ -745,7 +749,11 @@
 				DEVELOPMENT_TEAM = A6A68RW9W3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = repIQWatch/repIQWatch.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = repIQ;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "repIQ reads your heart rate and calories during a workout to show them on your wrist and save them with the workout.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "repIQ saves the workouts you finish to Apple Health, with your heart rate and calories.";
+				INFOPLIST_FILE = "repIQWatch-Info.plist";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.repiq.repIQ;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;

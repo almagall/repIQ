@@ -83,7 +83,8 @@ repIQ/
  ├─ Info.plist
  └─ repIQ.entitlements    App Group, push (if added later)
 
-repIQWatch/                Apple Watch app target (folder-synced): repIQWatchApp, PhoneLink, WorkoutRemoteView, Assets
+repIQWatch/                Apple Watch app target (folder-synced): repIQWatchApp (+ app delegate), PhoneLink, WorkoutRecorder, WorkoutRemoteView, entitlements, Assets
+repIQWatch-Info.plist      Watch Info.plist additions (background mode), merged with the generated one; outside the synced folder
 Shared/                    Folder-synced into BOTH the app and the Watch app: WatchMessages.swift
 
 repIQActivity/             Live Activity widget extension target
@@ -207,7 +208,11 @@ Critical to keep in your head when touching anything that writes data.
 - **Phone → Watch:** `WatchSyncService.send(WatchWorkoutState)` from `pushActivityUpdate` and `startLiveActivity` (`watchState(from:)` maps the Live Activity's `ContentState`, so the Watch, Lock Screen and Dynamic Island always show the same upcoming set). Sent as the WatchConnectivity application context (what a Watch app opened later reads) plus a message when the Watch is reachable; only when it changed. `unregisterIntentHandlers` sends `.inactive` at finish/abandon.
 - **Watch → phone:** `WatchCommand` (`logSet`, `weightUp/Down`, `repsUp/Down`, `skipRest`) via `sendMessage`; the phone runs it through **`WorkoutIntentBridge`**, the Lock Screen's path, and replies with the new state or the bridge's error text ("Open repIQ to continue your workout."). Steppers therefore move by `weightIncrement`, like the Lock Screen, not the logger's load-grid steps.
 - **Watch screens** (`WorkoutRemoteView`): no workout / the upcoming working set (weight and reps steppers, `Log 185 × 8`, target in the header) / rest countdown with Skip and a wrist tap when it ends (while the app is on screen). Warm-ups say to log them on the phone (hard constraint #1: they're never prefilled, so the Watch has nothing to commit). Haptics play on the phone's answer, not on tap, so a failed log never feels like a success.
-- The Watch can't measure anything yet. Heart rate, calories and a workout that keeps the app alive with the wrist down (`HKWorkoutSession`) are the next phase; the Health workout is still written by the phone.
+- **The Watch records the workout for Apple Health** (`WorkoutRecorder`: `HKWorkoutSession` + live builder) when "Save workouts to Apple Health" is on and the workout isn't backdated (`WatchWorkoutState.recordsHealth`). That gives heart rate (shown beside the clock) and calories, and keeps the Watch app running with the wrist down (`WKBackgroundModes: workout-processing` in `repIQWatch-Info.plist`; HealthKit entitlement and usage strings on the Watch target). The Watch asks for its own Health permission the first time.
+  - **Start:** `startLiveActivity` (new workout or resumed after a crash) calls `HealthKitService.launchWatchWorkout` → `HKHealthStore.startWatchApp`, which opens the Watch app into `WatchAppDelegate.handle(_:)`. Opening the app by hand during a workout starts it too (`PhoneLink.followRecording`).
+  - **Who saves:** the Watch tags its workout with the session id (`HKMetadataKeyExternalUUID`) and tells the phone (`WatchMessageKey.recording`, as a message plus a queued `transferUserInfo`); the phone remembers it (UserDefaults `watchRecordingSessions`) and `saveWorkout` then skips its own copy. A Watch that never got permission never announces, so the phone saves as before.
+  - **End:** `completeWorkout` sends `.ended(finish: .save)` → the Watch finishes its workout; `abandonWorkout` sends `.discard` → thrown away. A plain "no workout" (the phone app relaunched) leaves the recording running and the Watch offers Save / Discard itself ("Still recording").
+  - Known gaps: if the phone finishes before the Watch's note arrives, Health gets two copies. `moveWorkout` (date edit in History) can't delete a workout the Watch saved, so it leaves it where it was. `transferUserInfo` never reaches the app between simulators (verified only the message path there).
 - Debug-only: launch the Watch app with `-repIQDemo set` or `-repIQDemo rest` to see those screens with sample data.
 - Simulator: a Watch simulator must be **paired** with the iPhone one (`xcrun simctl pair <watch> <phone>`); install the embedded `repIQ.app/Watch/repIQWatch.app` on it.
 
@@ -689,7 +694,7 @@ xcodebuild -project repIQ.xcodeproj -scheme repIQ \
 
 ## Things that don't exist (yet) but are on the roadmap
 
-- Apple Watch sensors: an `HKWorkoutSession` on the Watch (mirrored to the phone) for heart rate, calories and staying on screen with the wrist down; Digital Crown for weight; starting a workout from the Watch. The remote itself shipped Dec 2026 (see "Apple Watch").
+- Apple Watch: Digital Crown for weight; starting a workout from the Watch; heart rate on the phone (session mirroring). The remote and the Watch's Health recording shipped Dec 2026 (see "Apple Watch").
 - StandBy mode view (full-screen rest timer + next-set preview when phone is on charger)
 - Critical alerts for rest-end (breakthrough DND)
 - Siri shortcuts donation ("Hey Siri, log 135 by 8") — App Intents already exist; just need shortcut donation + phrase polish
